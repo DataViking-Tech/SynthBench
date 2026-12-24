@@ -39,6 +39,11 @@ export const METHODS: Record<
     desc: "equal-weight blend of three or four systems, raw or persona",
     color: "--sb-ensemble",
   },
+  external: {
+    ...METHOD_NAMES.external,
+    desc: "answers sent in by the system's maker, scored by us",
+    color: "--sb-external",
+  },
 };
 export type ShownMethod = keyof typeof METHODS;
 
@@ -212,7 +217,7 @@ export const tierOf = (c: SystemConfig, scope: Scope = state.scope): Ranked | un
 
 /** The same base model under the other single-model method and the same harness, if any. */
 export function counterpart(c: SystemConfig): SystemConfig | undefined {
-  if (c.variant || c.method === "ensemble") return undefined;
+  if (c.variant || c.method === "ensemble" || c.method === "external") return undefined;
   return systems().find(
     (o) =>
       !o.variant &&

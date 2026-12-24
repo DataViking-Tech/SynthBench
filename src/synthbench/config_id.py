@@ -233,8 +233,9 @@ def _runnable_model_slug(head: str) -> str:
     parts = head.split("/")
     # Drop a leading runner segment that isn't part of the model id.
     # ("synthpanel" is the pre-rename id of the althing runner, present in
-    # historical config ids.)
-    if parts and parts[0] in ("althing", "synthpanel", "ensemble"):
+    # historical config ids; "api" marks systems submitted through the scoring
+    # API: not runnable, but "<organization>/<system>" still identifies them.)
+    if parts and parts[0] in ("althing", "synthpanel", "ensemble", "api"):
         parts = parts[1:]
     # Drop an OpenRouter gateway hop — the remaining segments ARE the slug.
     if parts and parts[0] == "openrouter":

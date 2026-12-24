@@ -29,6 +29,7 @@ import {
   shortName,
   shortWithMethod,
   state,
+  systems,
   tierOf,
 } from "./model";
 
@@ -263,7 +264,7 @@ export function highlight(svg: SVGSVGElement, key: string | null): void {
 export const methodColor = (m: SystemConfig["method"]): string =>
   css(METHODS[m as ShownMethod]?.color ?? "--sb-muted");
 
-/** Raw = hollow circle, persona = filled circle, ensemble = diamond. */
+/** Raw = hollow circle, persona = filled circle, ensemble = diamond, third-party = square. */
 export function marker(
   g: Element,
   method: SystemConfig["method"],
@@ -286,6 +287,20 @@ export function marker(
       g,
     );
   }
+  if (method === "external")
+    return s(
+      "rect",
+      {
+        x: x - r,
+        y: y - r,
+        width: r * 2,
+        height: r * 2,
+        fill: col,
+        stroke: ring,
+        "stroke-width": 1.5,
+      },
+      g,
+    );
   if (method === "raw")
     return s("circle", { cx: x, cy: y, r, fill: ring, stroke: col, "stroke-width": 2 }, g);
   return s("circle", { cx: x, cy: y, r: r + 0.5, fill: col, stroke: ring, "stroke-width": 1.5 }, g);
@@ -328,6 +343,19 @@ export function harnessChip(c: SystemConfig): HTMLElement | null {
         "span",
         { class: "sb-tag", title: `Run through the ${c.harness} CLI` },
         harnessTag(c.harness),
+      )
+    : null;
+}
+/** Marks answers we didn't collect ourselves, or null. */
+export function selfReportedChip(c: SystemConfig): HTMLElement | null {
+  return c.method === "external"
+    ? h(
+        "span",
+        {
+          class: "sb-tag",
+          title: `${c.lab} ran this system and sent us its answers. We scored them but didn't see them being produced.`,
+        },
+        "self-reported",
       )
     : null;
 }
@@ -1075,6 +1103,7 @@ function renderDrawer(): void {
             h("b", null, baseName(c)),
             h("span", { class: "sb-tag" }, METHODS[c.method as ShownMethod].short),
             harnessChip(c),
+            selfReportedChip(c),
           ),
         ),
       ),
@@ -1166,6 +1195,7 @@ function renderDrawer(): void {
           `${METHODS[c.method as ShownMethod].label}: ${METHODS[c.method as ShownMethod].desc}`,
           c.variant ? h("span", { class: "sb-tag" }, c.variant) : null,
           harnessChip(c),
+          selfReportedChip(c),
         ),
       ),
       x,
@@ -1347,7 +1377,10 @@ export function setParam(on: Set<string>, defaults: string[]): string | null {
   return same ? null : [...on].join(",");
 }
 
-export const METHOD_IDS = Object.keys(METHODS) as ShownMethod[];
+/** Methods to offer in filters: third-party only once there is such a system. */
+export const METHOD_IDS = (Object.keys(METHODS) as ShownMethod[]).filter(
+  (m) => m !== "external" || systems().some((c) => c.method === m),
+);
 
 /** Method chips (raw / persona / ensemble) bound to `on`. */
 export function methodChips(on: Set<string>, changed: () => void): Rerenderable {

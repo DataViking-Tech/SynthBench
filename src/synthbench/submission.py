@@ -24,9 +24,10 @@ from synthbench import __version__
 
 DEFAULT_API_URL = "https://api.synthbench.org"
 
-# Terminal states the Worker's GET /submit/<id> can return. Anything else
-# (currently just "validating") keeps the --wait poller in its loop.
-TERMINAL_STATUSES = frozenset({"published", "rejected"})
+# States the Worker's GET /submit/<id> can return that end the --wait poll.
+# "in_review" means scored and valid, waiting for a maintainer to merge it; that
+# can take days, so there is nothing left to wait for.
+TERMINAL_STATUSES = frozenset({"in_review", "published", "rejected"})
 
 
 @dataclass

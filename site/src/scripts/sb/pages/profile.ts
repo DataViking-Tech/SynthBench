@@ -216,12 +216,14 @@ function renderStats(): void {
       vsRandom,
       v?.lo != null ? `95% interval ${fmt.int(v.lo)} to ${fmt.int(v.hi)}` : "",
     ),
-    stat(
-      cur.method === "ensemble" ? "Ensemble vs. best single persona" : "Persona effect",
-      fmt.delta(effect),
-      cur.method === "ensemble" ? "Index points" : "Althing persona minus raw prompt",
-      effect == null ? undefined : effect >= 0 ? css("--sb-ok") : css("--sb-neg-ink"),
-    ),
+    cur.method === "external"
+      ? stat("Answers", "Self-reported", `Sent in by ${cur.lab}, scored by us`)
+      : stat(
+          cur.method === "ensemble" ? "Ensemble vs. best single persona" : "Persona effect",
+          fmt.delta(effect),
+          cur.method === "ensemble" ? "Index points" : "Althing persona minus raw prompt",
+          effect == null ? undefined : effect >= 0 ? css("--sb-ok") : css("--sb-neg-ink"),
+        ),
     stat(
       "Range across core datasets",
       worst && best
@@ -244,7 +246,9 @@ function renderStats(): void {
   const who =
     cur.method === "ensemble"
       ? `The ensemble ${cur.short}`
-      : `${cur.base}${cur.harness ? ` ${harnessTag(cur.harness)}` : ""} with ${cur.method === "raw" ? "a raw prompt" : "an Althing persona"}`;
+      : cur.method === "external"
+        ? cur.base
+        : `${cur.base}${cur.harness ? ` ${harnessTag(cur.harness)}` : ""} with ${cur.method === "raw" ? "a raw prompt" : "an Althing persona"}`;
   const parts: string[] = [];
   const where = state.scope === "all" ? "the Index" : dsLabel(state.scope);
   if (v)
@@ -275,11 +279,13 @@ mount(
   (W) => {
     const cp = counterpart(cur);
     const ids = ALL.filter((id) => cur.ds[id] || cp?.ds[id]);
+    // 60 covers most systems; stretch to 100 when this one scores higher.
+    const top = ids.some((id) => (cur.ds[id]?.idx ?? 0) > 60) ? 100 : 60;
     const rowH = 48;
     const labelW = 128;
     const H = ids.length * rowH + 44;
     const plotB = ids.length * rowH;
-    const x = linear(-40, 60, labelW + 10, W - 36);
+    const x = linear(-40, top, labelW + 10, W - 36);
     const svg = s("svg", {
       class: "sb-c",
       width: W,
@@ -293,7 +299,11 @@ mount(
       { x: x(-40), y: 0, width: x(0) - x(-40), height: plotB, fill: "var(--sb-zone-neg)" },
       svg,
     );
-    for (const t of thinTicks([-40, -20, 0, 20, 40, 60], x, fmt.int)) {
+    for (const t of thinTicks(
+      [-40, -20, 0, 20, 40, 60, 80, 100].filter((t) => t <= top),
+      x,
+      fmt.int,
+    )) {
       s("line", { class: "sb-gl", x1: x(t), x2: x(t), y1: 0, y2: plotB }, svg);
       s(
         "text",
@@ -302,7 +312,7 @@ mount(
       );
     }
     s("line", { x1: x(0), x2: x(0), y1: 0, y2: plotB, stroke: css("--sb-ink-2") }, svg);
-    axisTitle(svg, "SynthBench Index (0 = random answers)", { x: (x(-40) + x(60)) / 2, y: H - 4 });
+    axisTitle(svg, "SynthBench Index (0 = random answers)", { x: (x(-40) + x(top)) / 2, y: H - 4 });
     ids.forEach((id, i) => {
       const cy = i * rowH + rowH / 2;
       s(
@@ -336,8 +346,8 @@ mount(
       );
       const f = others(id, null).map((o) => o.ds[id].idx);
       if (f.length) {
-        const lo = clamp(Math.min(...f), -40, 60);
-        const hi = clamp(Math.max(...f), -40, 60);
+        const lo = clamp(Math.min(...f), -40, top);
+        const hi = clamp(Math.max(...f), -40, top);
         s(
           "rect",
           {
@@ -350,7 +360,7 @@ mount(
           },
           svg,
         );
-        const md = clamp(median(f), -40, 60);
+        const md = clamp(median(f), -40, top);
         s(
           "line",
           {
@@ -376,8 +386,8 @@ mount(
           s(
             "line",
             {
-              x1: x(clamp(v.lo, -40, 60)),
-              x2: x(clamp(v.hi, -40, 60)),
+              x1: x(clamp(v.lo, -40, top)),
+              x2: x(clamp(v.hi, -40, top)),
               y1: cy + off,
               y2: cy + off,
               stroke: methodColor(c.method),
@@ -385,7 +395,7 @@ mount(
             },
             g,
           );
-        marker(g, c.method, x(clamp(v.idx, -40, 60)), cy + off, isCur ? 5.5 : 4.5);
+        marker(g, c.method, x(clamp(v.idx, -40, top)), cy + off, isCur ? 5.5 : 4.5);
       }
       if (cur.ds[id])
         s(
@@ -574,7 +584,8 @@ mount(
     const narrow = L.narrow;
     const plotB = topics.length * L.rowH;
     const H = plotB + 44;
-    const x = linear(-100, 60, narrow ? 8 : L.labelW + 10, W - (narrow ? 34 : 70));
+    const top = topics.some((t) => ds.topicIdx[t] > 60) ? 100 : 60;
+    const x = linear(-100, top, narrow ? 8 : L.labelW + 10, W - (narrow ? 34 : 70));
     const svg = s("svg", {
       class: "sb-c",
       width: W,
@@ -588,7 +599,11 @@ mount(
       { x: x(-100), y: 0, width: x(0) - x(-100), height: plotB, fill: "var(--sb-zone-neg)" },
       svg,
     );
-    for (const t of thinTicks([-100, -50, 0, 50], x, fmt.int)) {
+    for (const t of thinTicks(
+      [-100, -50, 0, 50, 100].filter((t) => t <= top),
+      x,
+      fmt.int,
+    )) {
       s("line", { class: "sb-gl", x1: x(t), x2: x(t), y1: 0, y2: plotB }, svg);
       s(
         "text",
@@ -602,7 +617,7 @@ mount(
       narrow
         ? "Index on this topic (0 = random)"
         : "SynthBench Index on this topic (0 = random answers)",
-      { x: (x(-100) + x(60)) / 2, y: H - 4 },
+      { x: (x(-100) + x(top)) / 2, y: H - 4 },
     );
     axisTitle(svg, narrow ? "Qs" : "Questions", { x: W - 2, y: plotB + 15, anchor: "end" });
     topics.forEach((t, i) => {
@@ -626,7 +641,7 @@ mount(
         "line",
         {
           x1: x(0),
-          x2: x(clamp(val, -100, 60)),
+          x2: x(clamp(val, -100, top)),
           y1: cy,
           y2: cy,
           stroke: methodColor(cur.method),
@@ -636,7 +651,7 @@ mount(
         g,
       );
       if (peer.length) {
-        const md = clamp(median(peer), -100, 60);
+        const md = clamp(median(peer), -100, top);
         s(
           "line",
           {
@@ -650,7 +665,7 @@ mount(
           g,
         );
       }
-      marker(g, cur.method, x(clamp(val, -100, 60)), cy, 4.5);
+      marker(g, cur.method, x(clamp(val, -100, top)), cy, 4.5);
       if (val < -100)
         s("text", { x: x(-100) + 4, y: cy + 4, class: "sb-neg-t", text: `◀ ${fmt.int(val)}` }, g);
       s("text", { class: "sb-t", x: W - 2, y: cy + 4, "text-anchor": "end", text: String(n) }, g);

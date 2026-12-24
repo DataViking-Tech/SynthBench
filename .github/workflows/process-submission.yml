@@ -1,20 +1,22 @@
 name: Process Submission
 
-# sb-me0f: consumer for the web upload flow.
+# Scores and validates one submission, then opens a pull request for review.
 #
-# Triggered by the data-proxy Worker after a user posts a file to /submit:
-# Worker stages the raw JSON to the synthbench-submissions-* R2 bucket,
-# inserts a `validating` row in Supabase, then dispatches this workflow with
-# the row id + R2 key. This job:
-#   1. Pulls the staged JSON from R2.
-#   2. Runs `synthbench validate --tier3 --peers leaderboard-results/ --json`.
-#   3. On pass: commits the JSON to leaderboard-results/ (the pages.yml
-#      workflow picks it up on push and rebuilds the leaderboard).
-#   4. On fail: records the rejection reason on the Supabase row.
+# Started by the data-proxy Worker with the Supabase `submissions` row id and the
+# R2 key of the staged JSON. The staged file is one of two kinds:
+#   - a result file, from the web upload or `synthbench submit`: withheld rows
+#     are scored, then `synthbench validate` decides;
+#   - an answer bundle, from the scoring API (docs/scoring-api.md):
+#     scripts/score-api-run.py scores and validates it.
 #
-# The web upload MVP (sb-me0f) currently requires an operator to add the
-# three required secrets before this workflow can run end-to-end. See the
-# PR body / SUBMISSIONS.md for the full runbook.
+# Either way the outcome is:
+#   - invalid: the row becomes `rejected`, with the reason;
+#   - valid: a pull request adds the result files to leaderboard-results/ and
+#     the row becomes `in_review`. Merging publishes; submission-reviewed.yml
+#     records the decision.
+#
+# If a step fails for our own reasons (say, the answer key can't be loaded), the
+# row stays `validating` and this run is red. Fix the cause and re-run the job.
 
 on:
   workflow_dispatch:
@@ -29,7 +31,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   # Serialize by submission so a retry can't race the original dispatch.
@@ -37,13 +39,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate-and-commit:
+  score-and-propose:
     runs-on: ubuntu-latest
     env:
       SUBMISSION_ID: ${{ inputs.submission_id }}
       FILE_PATH: ${{ inputs.file_path }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The review branch is pushed as the TF App. Credentials saved here
+          # would override that.
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -112,7 +118,30 @@ jobs:
           print(f"downloaded {bucket}/{file_path} -> {out} ({out.stat().st_size} bytes)")
           PY
 
+      - name: Detect submission kind
+        id: kind
+        run: |
+          set -euo pipefail
+          kind=$(python -c "
+          import json
+          from synthbench.api_submission import is_bundle
+          print('api' if is_bundle(json.load(open('.submission/candidate.json'))) else 'file')
+          ")
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+
+      # ---- Answer bundle from the scoring API ----
+
+      - name: Score API answers
+        if: steps.kind.outputs.kind == 'api'
+        env:
+          # Gated data bucket: where the human answers are.
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python scripts/score-api-run.py .submission/candidate.json "$SUBMISSION_ID" .submission/out
+
+      # ---- Result file ----
+
       - name: Derive leaderboard slug
+        if: steps.kind.outputs.kind == 'file'
         id: slug
         run: |
           set -euo pipefail
@@ -138,6 +167,7 @@ jobs:
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
 
       - name: Score withheld private-holdout rows
+        if: steps.kind.outputs.kind == 'file'
         # Clients using the public mirror submit private-holdout rows with
         # answer_withheld: true (docs/held-out.md). Score them against the
         # canonical answer key before validation. Failures don't stop the
@@ -148,6 +178,7 @@ jobs:
         run: python scripts/score-withheld-rows.py .submission/candidate.json || true
 
       - name: Validate submission (tier 1 + 2 + 3, strict)
+        if: steps.kind.outputs.kind == 'file'
         id: validate
         env:
           # Gated data bucket — lets --rehydrate-canonical fetch the canonical
@@ -171,83 +202,125 @@ jobs:
           echo "status=$status" >> "$GITHUB_OUTPUT"
           cat .submission/report.json || true
 
-      - name: Mark rejected in Supabase
-        if: steps.validate.outputs.status != '0'
+      - name: Prepare result file for review
+        if: steps.kind.outputs.kind == 'file'
+        env:
+          SLUG: ${{ steps.slug.outputs.slug }}
+          VALID: ${{ steps.validate.outputs.status == '0' }}
         run: |
           set -euo pipefail
-          reason=$(python - <<'PY'
+          mkdir -p .submission/out/results
+          cp .submission/candidate.json ".submission/out/results/${SLUG}.json"
+          python - <<'PY'
           import json
+          import os
           import pathlib
 
-          try:
-              r = json.loads(pathlib.Path(".submission/report.json").read_text())
-              files = r if isinstance(r, list) else r.get("files", [r])
-              first = files[0] if files else {}
-              errs = first.get("errors", [])
-              if errs:
-                  msg = errs[0].get("message", "validation failed")
-              else:
-                  msg = "validation failed"
-          except Exception as exc:  # noqa: BLE001
-              msg = f"validation failed ({exc})"
-          print(msg[:500])
-          PY
+          out = pathlib.Path(".submission/out")
+          sid, slug = os.environ["SUBMISSION_ID"], os.environ["SLUG"]
+          ok = os.environ["VALID"] == "true"
+          reason = None
+          if not ok:
+              reason = "validation failed"
+              try:
+                  report = json.loads(pathlib.Path(".submission/report.json").read_text())
+                  files = report if isinstance(report, list) else report.get("files", [report])
+                  issues = files[0].get("errors") or files[0].get("warnings") or []
+                  if issues:
+                      reason = str(issues[0].get("message", reason))[:500]
+              except Exception as exc:  # noqa: BLE001
+                  reason = f"validation failed ({exc})"[:500]
+          (out / "outcome.json").write_text(
+              json.dumps(
+                  {
+                      "ok": ok,
+                      "title": f"Submission {sid}: {slug}",
+                      "rejection_reason": reason,
+                      "results": None,
+                  }
+              )
           )
-          echo "::add-mask::$reason"
-          REASON="$reason" python - <<'PY' > .submission/patch.json
-          import json
-          import os
-
-          print(json.dumps({"status": "rejected", "rejection_reason": os.environ["REASON"]}))
+          (out / "review.md").write_text(
+              f"Uploaded result file, submission {sid}. It passed validation.\n\n"
+              "**Merging publishes these scores. Closing without merging declines them.**\n"
+          )
           PY
-          curl -fsS -X PATCH \
-            -H "Content-Type: application/json" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Prefer: return=minimal" \
-            --data-binary @.submission/patch.json \
-            "${SUPABASE_URL%/}/rest/v1/submissions?id=eq.${SUBMISSION_ID}"
-          echo
-          echo "Marked submission ${SUBMISSION_ID} rejected."
-          exit 1
 
-      - name: Commit submission to leaderboard-results/
-        if: steps.validate.outputs.status == '0'
-        env:
-          SLUG: ${{ steps.slug.outputs.slug }}
+      # ---- Both ----
+
+      - name: Read outcome
+        id: outcome
         run: |
           set -euo pipefail
-          dest="leaderboard-results/${SLUG}.json"
-          mkdir -p leaderboard-results
-          cp .submission/candidate.json "$dest"
-          # Never commit license-restricted per-question human_distribution
-          # data for gated datasets to the public repo (issue #308). The
-          # publish pipeline rehydrates from the canonical registry.
-          python scripts/strip-gated-distributions.py "$dest"
+          ok=$(python -c "import json; print(str(json.load(open('.submission/out/outcome.json'))['ok']).lower())")
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Mark rejected
+        if: steps.outcome.outputs.ok == 'false'
+        run: python scripts/update-submission.py "$SUBMISSION_ID" rejected --outcome .submission/out/outcome.json
+
+      # main only takes pull requests, and a pull request opened with
+      # GITHUB_TOKEN wouldn't start its required checks. The org's TF App can
+      # push and open pull requests, and does start them (same App as the visual
+      # baseline step in ci.yml).
+      - name: Load TF App credentials from dataviking-platform
+        if: steps.outcome.outputs.ok == 'true'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_PLATFORM_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in TF_GITHUB_APP_ID TF_GITHUB_APP_PEM_FILE; do
+            value=$(doppler secrets get "$name" --project dataviking-platform --config prd --plain)
+            while IFS= read -r line; do
+              [[ -n "$line" ]] && echo "::add-mask::$line"
+            done <<< "$value"
+            printf '%s<<__DVP_EOF__\n%s\n__DVP_EOF__\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Mint App token
+        if: steps.outcome.outputs.ok == 'true'
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ env.TF_GITHUB_APP_ID }}
+          private-key: ${{ env.TF_GITHUB_APP_PEM_FILE }}
+
+      - name: Open review pull request
+        if: steps.outcome.outputs.ok == 'true'
+        id: review
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="submission/${SUBMISSION_ID}"
+          title=$(python -c "import json; print(json.load(open('.submission/out/outcome.json'))['title'])")
+          git switch -c "$branch"
+          for f in .submission/out/results/*.json; do
+            dest="leaderboard-results/$(basename "$f")"
+            cp "$f" "$dest"
+            # Never commit license-restricted human answers to the public repo
+            # (issue #308). Publish restores them from the canonical registry.
+            python scripts/strip-gated-distributions.py "$dest"
+            git add "$dest"
+          done
           git config user.name "synthbench-submit-bot"
           git config user.email "submit-bot@synthbench.org"
-          git add "$dest"
-          git commit -m "submissions: add ${SLUG} via web upload (#${SUBMISSION_ID})"
-          git push origin HEAD:main
+          git commit -m "$title"
+          # Force: re-running the job replaces its own earlier branch.
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$url" ]]; then
+            url=$(gh pr create --base main --head "$branch" --title "$title" \
+              --body-file .submission/out/review.md)
+          fi
+          # Required checks: every pull request needs a semver label, and new rows
+          # change the site's pages, so the visual baselines need regenerating.
+          gh api --silent "repos/${GITHUB_REPOSITORY}/issues/${url##*/}/labels" \
+            -f "labels[]=semver:skip" -f "labels[]=vrt-baseline-update"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Mark published in Supabase
-        if: steps.validate.outputs.status == '0'
+      - name: Mark in review
+        if: steps.outcome.outputs.ok == 'true'
         env:
-          SLUG: ${{ steps.slug.outputs.slug }}
-        run: |
-          set -euo pipefail
-          python - <<'PY' > .submission/patch.json
-          import json
-          import os
-
-          print(json.dumps({"status": "published", "leaderboard_entry_id": os.environ["SLUG"]}))
-          PY
-          curl -fsS -X PATCH \
-            -H "Content-Type: application/json" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Prefer: return=minimal" \
-            --data-binary @.submission/patch.json \
-            "${SUPABASE_URL%/}/rest/v1/submissions?id=eq.${SUBMISSION_ID}"
-          echo
-          echo "Marked submission ${SUBMISSION_ID} published as ${SLUG}."
+          REVIEW_URL: ${{ steps.review.outputs.url }}
+        run: python scripts/update-submission.py "$SUBMISSION_ID" in_review --outcome .submission/out/outcome.json --review-url "$REVIEW_URL"

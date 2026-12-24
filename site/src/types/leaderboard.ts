@@ -3,6 +3,18 @@ import type { TopicId } from "@/lib/topics";
 /** Routing topic id (see lib/topics.ts); keys of topic_scores / topic_metrics. */
 export type TopicCategory = TopicId;
 
+/** What a third party said about the system it submitted through the scoring API. */
+export interface ThirdPartySubmission {
+  organization: string;
+  system_name: string;
+  system_version: string;
+  url?: string;
+  method: string;
+  models: string[];
+  survey_data_use: "none" | "training" | "retrieval" | "both" | "unknown";
+  survey_data_notes?: string;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   /**
@@ -63,6 +75,11 @@ export interface LeaderboardEntry {
   persona_pack?: string;
   /** Agent CLI the run went through ("claude-code", "codex"); absent = direct API. */
   harness?: string;
+  /**
+   * Set on systems their makers submitted through the scoring API. Our scoring,
+   * their answers: everything in here is what they told us.
+   */
+  submission?: ThirdPartySubmission;
 
   /**
    * 95% bootstrap CI on the recomputed `sps` (questions resampled with

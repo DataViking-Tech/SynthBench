@@ -828,7 +828,11 @@ if (stt?.items?.length) {
         el.append(h("h3", null, `Every run on ${dsLabel(stt.dataset)}`), strip);
         const groups: [string, Method, typeof runs][] = [
           ["Raw LLM", "raw", runs.filter((r) => r.framework === "raw")],
-          ["Althing persona", "althing", runs.filter((r) => r.framework !== "raw")],
+          [
+            "Althing persona",
+            "althing",
+            runs.filter((r) => r.framework !== "raw" && r.framework !== "external"),
+          ],
         ];
         mount(strip, (W) => {
           const L = rowLayout(W, 120, 30);

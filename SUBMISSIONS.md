@@ -4,14 +4,19 @@ This document describes what every submission must look like, what the
 automated validation pipeline checks, and how to get your run onto the
 public leaderboard.
 
-## Three submission paths
+## Four submission paths
+
+**Have your own system and don't want to install anything?** Use the
+[scoring API](docs/scoring-api.md): fetch the questions over HTTP, send back your
+answers, and we score them. The rest of this document is about the other three
+paths, where you run the benchmark yourself and submit a result file.
 
 1. **Web upload (Tier-1 MVP).** Sign in at
    [synthbench.org/account](https://synthbench.org/account/), then drop
    your result JSON into [/submit/upload](https://synthbench.org/submit/upload/).
    Validation runs server-side; you can track status on
    [/account/submissions](https://synthbench.org/account/submissions/).
-   Successful runs land on the leaderboard within ~5 minutes.
+   Valid runs then go to a maintainer, who merges them onto the leaderboard.
 2. **CLI submit with API key (recommended for automation).** Mint
    a key at [/account](https://synthbench.org/account/), export it, and
    `synthbench submit run.json` from the same machine that produced the
@@ -353,9 +358,9 @@ synthbench submit run.json --api-key "$(security find-generic-password -s synthb
 `synthbench run --submit` collapses the benchmark + submit steps into a single
 invocation. With `--wait`, the process polls the Worker's
 `GET /submit/<id>` endpoint until the validator reaches a terminal state
-and exits with a code that reflects the outcome (0 = published,
-1 = rejected/error, 2 = timeout). Use this in CI to gate a release on
-leaderboard publication:
+and exits with a code that reflects the outcome (0 = passed validation,
+1 = rejected/error, 2 = timeout). A valid submission is then `in_review` until a
+maintainer merges its pull request:
 
 ```bash
 # Fire-and-forget: exit 0 once the Worker accepts the upload

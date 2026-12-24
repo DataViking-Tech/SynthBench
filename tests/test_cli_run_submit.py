@@ -146,6 +146,36 @@ def test_submit_and_wait_exits_0_on_published(tmp_path, monkeypatch):
     assert calls["get"][0]["url"] == "https://api.synthbench.org/submit/42"
 
 
+def test_submit_and_wait_stops_once_in_review(tmp_path, monkeypatch, capsys):
+    """Valid and waiting for a maintainer: success, and nothing left to poll."""
+    from synthbench import submission as sub
+    from synthbench.cli import _submit_and_maybe_wait
+
+    path = tmp_path / "run.json"
+    path.write_text("{}")
+    monkeypatch.setattr(
+        sub,
+        "post_submission",
+        lambda **_: sub.SubmitSuccess(1, "validating", {"submission_id": 1}),
+    )
+    monkeypatch.setattr(
+        sub,
+        "poll_submission_status",
+        lambda **_: sub.StatusResult("in_review", None, None, {}),
+    )
+    _submit_and_maybe_wait(
+        json_path=path,
+        submit_api_key="sb_" + "a" * 32,
+        submit_api_url=None,
+        submit_message=None,
+        submit_timeout=5,
+        wait=True,
+        poll_interval=0,
+        poll_timeout=5,
+    )
+    assert "a maintainer will review it" in capsys.readouterr().err
+
+
 def test_submit_and_wait_exits_0_when_already_published_on_first_poll(
     tmp_path, monkeypatch, capsys
 ):
@@ -412,4 +442,4 @@ def test_terminal_statuses_frozen():
     # mapping should never accept "validating" as terminal. If the backend
     # ever adds a new state, this test forces the CLI to explicitly decide
     # what exit code maps to it.
-    assert sub.TERMINAL_STATUSES == frozenset({"published", "rejected"})
+    assert sub.TERMINAL_STATUSES == frozenset({"in_review", "published", "rejected"})

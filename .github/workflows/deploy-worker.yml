@@ -25,6 +25,8 @@ on:
     branches: [main]
     paths:
       - 'workers/data-proxy/**'
+      # Bundled into the Worker: the questions the scoring API serves.
+      - 'data/benchmarks/**'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
 

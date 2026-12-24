@@ -10,7 +10,8 @@ BASELINE_PROVIDERS = {"random-baseline", "majority-baseline"}
 
 # Canonical taxonomy: provider string → (display_name, framework)
 # framework is one of: "raw" (raw LLM APIs), "product" (orchestration layers),
-# "baseline" (statistical baselines)
+# "baseline" (statistical baselines). Systems submitted through the scoring API
+# are "external" and never listed here; see api_provider_name.
 MODEL_MAP: dict[str, tuple[str, str]] = {
     # Raw LLMs via OpenRouter
     "openrouter/meta-llama/llama-3.3-70b-instruct": ("Llama 3.3 70B", "raw"),
@@ -150,6 +151,34 @@ MODEL_MAP.update(
 )
 
 
+#: Provider prefix of systems submitted through the scoring API.
+API_PREFIX = "api/"
+
+
+def api_provider_name(organization: str, system: str, version: str) -> str:
+    """Provider string for a system submitted through the scoring API.
+
+    ``("Acme Research", "Acme Panel", "2.1")`` gives
+    ``api/Acme_Research/Acme_Panel@2.1``. Spaces become underscores because the
+    rest of a provider string after a space is read as settings. The API accepts
+    neither underscores nor ``@`` in these fields, so
+    :func:`display_provider_name` can turn it back into the original names.
+    """
+    org, name, ver = (
+        "_".join(part.split()) for part in (organization, system, version)
+    )
+    return f"{API_PREFIX}{org}/{name}@{ver}"
+
+
+def is_api_provider(provider: str) -> bool:
+    return (provider or "").startswith(API_PREFIX)
+
+
+def is_ensemble_provider(provider: str) -> bool:
+    """True for our own blends. A partner may well have "Ensemble" in its name."""
+    return not is_api_provider(provider) and "ensemble" in (provider or "").lower()
+
+
 def _parse_provider_base(provider: str) -> str:
     """Strip temperature/template/profile/pack suffixes from provider name.
 
@@ -228,6 +257,9 @@ def display_provider_name(provider: str) -> str:
     ``-YYYYMMDD`` and OpenAI-style ``-YYYY-MM-DD`` model-version dates so
     aliased + dated forms collapse to a single display name.
     """
+    if is_api_provider(provider):
+        org, _, system = provider[len(API_PREFIX) :].partition("/")
+        return f"{system.replace('@', ' ')} ({org})".replace("_", " ")
     entry = MODEL_MAP.get(provider)
     if entry:
         return entry[0]
@@ -244,7 +276,9 @@ def display_provider_name(provider: str) -> str:
 
 
 def provider_framework(provider: str) -> str:
-    """Return the framework category for a provider: 'raw', 'product', or 'baseline'."""
+    """Return a provider's category: 'raw', 'product', 'baseline' or 'external'."""
+    if is_api_provider(provider):
+        return "external"
     entry = MODEL_MAP.get(provider)
     if entry:
         return entry[1]

@@ -94,6 +94,8 @@ const uploadHref = `${base}submit/upload/`;
     switch (status) {
       case "published":
         return "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200";
+      case "in_review":
+        return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200";
       case "rejected":
         return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
       default:
@@ -128,6 +130,14 @@ const uploadHref = `${base}submit/upload/`;
       status === "rejected" && row.rejection_reason
         ? `<p class="mt-2 rounded bg-red-50 dark:bg-red-900/20 p-2 text-xs text-red-700 dark:text-red-200"><strong>Rejected:</strong> ${escapeHtml(row.rejection_reason)}</p>`
         : "";
+    const reviewBlock =
+      status === "in_review"
+        ? `<p class="mt-2 text-xs text-muted">Scored and valid. A maintainer will check it before it goes on the leaderboard.${
+            row.review_url?.startsWith("https://github.com/")
+              ? ` <a class="underline" href="${escapeHtml(row.review_url)}">Follow the review</a>`
+              : ""
+          }</p>`
+        : "";
     const publishedBlock =
       status === "published" && row.leaderboard_entry_id
         ? `<p class="mt-2 text-xs text-muted">Leaderboard entry: <code>${escapeHtml(row.leaderboard_entry_id)}</code></p>`
@@ -146,10 +156,11 @@ const uploadHref = `${base}submit/upload/`;
             </p>
           </div>
           <span class="inline-flex shrink-0 items-center rounded px-2 py-0.5 text-xs font-semibold ${badgeClass}">
-            ${escapeHtml(status)}
+            ${escapeHtml(status.replace("_", " "))}
           </span>
         </div>
         ${rejectedBlock}
+        ${reviewBlock}
         ${publishedBlock}
       </li>
     `;

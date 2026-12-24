@@ -1,0 +1,55 @@
+name: Submission Reviewed
+
+# Records the maintainer's decision on a submission pull request, opened by
+# process-submission.yml from the branch submission/<id>: merged means
+# published, closed without merging means rejected.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  record-decision:
+    # Same repository only: a fork can name its branch anything.
+    if: >-
+      startsWith(github.event.pull_request.head.ref, 'submission/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch, not the pull request: only our own script runs here.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Install Doppler CLI
+        uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+
+      - name: Load Supabase creds from synthbench
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            value=$(doppler secrets get "$name" --project synthbench --config prd --plain)
+            echo "::add-mask::$value"
+            printf '%s<<__DVP_EOF__\n%s\n__DVP_EOF__\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Record decision
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          id="${HEAD_REF#submission/}"
+          if [[ "$MERGED" == "true" ]]; then
+            python3 scripts/update-submission.py "$id" published
+          else
+            python3 scripts/update-submission.py "$id" rejected \
+              --reason "Declined in review. See the discussion at $PR_URL"
+          fi
