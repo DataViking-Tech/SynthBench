@@ -373,3 +373,33 @@ def test_status_updates_carry_what_the_partner_needs():
     assert declined["rejection_reason"] == "Declined in review."
     with pytest.raises(SystemExit):
         module.main(["1&status=eq.x", "published"])
+
+
+def test_third_party_systems_never_change_our_findings():
+    from synthbench.findings import build_findings, load_valid_results
+
+    results, excluded = load_valid_results(ROOT / "leaderboard-results")
+    before = build_findings(results, excluded)
+    # A perfect partner on every dataset would otherwise be our "best single model".
+    for source in [r for r in results if r["config"]["provider"] == "random-baseline"]:
+        fake = json.loads(json.dumps(source))
+        fake["config"]["provider"] = "api/Acme/Panel@1"
+        for q in fake["per_question"]:
+            if q.get("human_distribution"):
+                q["model_distribution"] = dict(q["human_distribution"])
+        results.append(fake)
+    assert build_findings(results, excluded) == before
+
+
+def test_refreshing_the_findings_block_touches_nothing_else():
+    spec = importlib.util.spec_from_file_location(
+        "generate_findings_md", ROOT / "scripts" / "generate-findings-md.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    text = (ROOT / "site/src/data/leaderboard.json").read_text()
+    data = json.loads(text)
+    assert mod.replace_findings_block(text, data["findings"]) == text
+    changed = {**data["findings"], "sps_convention": "changed"}
+    updated = json.loads(mod.replace_findings_block(text, changed))
+    assert updated == {**data, "findings": changed}

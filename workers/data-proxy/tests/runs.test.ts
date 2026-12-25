@@ -545,16 +545,23 @@ describe("results", () => {
     const row = db.tables.submissions?.[0] as Row;
     Object.assign(row, {
       status: "in_review",
-      results: [{ run: "api_acme_x", dataset: "opinionsqa", sps: 0.8 }],
+      results: [{ run: "api_acme_x", on_leaderboard: true, sps: 0.8 }],
       review_url: "https://github.com/o/r/pull/1",
       rejection_reason: null,
     });
     const review = (await call("GET", `/v1/runs/${run}`)).json;
     expect(review).toMatchObject({ status: "in_review", review_url: row.review_url });
-    expect(review.results[0]).toEqual({ run: "api_acme_x", dataset: "opinionsqa", sps: 0.8 });
+    expect(review.results[0]).toEqual({ run: "api_acme_x", on_leaderboard: false, sps: 0.8 });
+    const listed = async () => (await call("GET", "/v1/runs")).json.runs[0].status;
+    expect(await listed()).toBe("in_review");
+    row.status = "rejected";
+    expect(await listed()).toBe("rejected");
+    const declined = (await call("GET", `/v1/runs/${run}`)).json;
+    expect(declined.results[0].on_leaderboard).toBe(false);
     row.status = "published";
     const done = (await call("GET", `/v1/runs/${run}`)).json;
     expect(done.results[0].url).toBe("https://synthbench.org/run/api_acme_x/");
+    expect(done.results[0].on_leaderboard).toBe(true);
   });
 
   it("hides database trouble behind a plain 502", async () => {

@@ -216,6 +216,8 @@ async function runView(config: RunsConfig, run: RunRow, now: Date) {
       ? {
           results: state.results.map((r) => ({
             ...r,
+            // Stored as "counts for the leaderboard", so it's true before publication too.
+            on_leaderboard: status === "published" && r.on_leaderboard === true,
             ...(status === "published" ? { url: `https://synthbench.org/run/${r.run}/` } : {}),
           })),
         }
@@ -335,12 +337,29 @@ async function listRuns(config: RunsConfig, caller: Caller, now: Date): Promise<
       limit: "50",
     }),
   );
+  const ids = found.flatMap((r) => (r.submission_id === null ? [] : [r.submission_id]));
+  const states = ids.length
+    ? await rows<{ id: number; status: string }>(
+        db(config, "GET", "submissions", {
+          id: `in.(${ids.join(",")})`,
+          user_id: `eq.${caller.userId}`,
+          select: "id,status",
+        }),
+      )
+    : [];
+  const scoring = new Map(states.map((s) => [Number(s.id), s.status]));
+  // The same status GET /v1/runs/{run_id} gives.
+  const statusOf = (r: RunRow) => {
+    if (isExpired(r, now)) return "expired";
+    if (r.status === "open" || r.status === "practice_complete") return r.status;
+    return scoring.get(Number(r.submission_id)) ?? "validating";
+  };
   return reply(200, {
     runs: found.map((r) => ({
       run_id: r.id,
       benchmark_id: r.benchmark_id,
       system: `${r.metadata.system_name} ${r.metadata.system_version}`,
-      status: isExpired(r, now) ? "expired" : r.status,
+      status: statusOf(r),
       created_at: r.created_at,
     })),
   });

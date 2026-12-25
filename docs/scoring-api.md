@@ -107,6 +107,8 @@ replaces its answer.
 `results` has one entry per dataset. `sps` is the overall match with real people
 from 0 to 1, and `sps_interval` its 95% interval. `p_dist`, `p_rank` and
 `p_refuse` are its parts: answer shares, order of options, and refusal rate.
+`on_leaderboard` is true once that result is on the leaderboard. It stays false for
+the detailed 684-question result, which only gets its own page.
 [METHODOLOGY.md](../METHODOLOGY.md) explains them.
 
 **Submitting a real run asks us to publish it.** Your scores, answer shares, one
@@ -220,6 +222,9 @@ print(json.dumps(status, indent=2))
   runner (`src/synthbench/api_submission.py`) and opens a pull request from
   `submission/<id>`. Merge it to publish, close it to decline.
   `submission-reviewed.yml` records which.
+- Merge one submission at a time. Each updates the same screenshots, so the next
+  may then conflict. To rebuild it on the new `main`, run the Process Submission
+  workflow again with the same inputs.
 - Contact emails are in `score_runs.metadata` in Supabase. Find the run by its
   `submission_id`.
 - A run stuck in `validating` means the workflow failed for our own reasons. Fix
