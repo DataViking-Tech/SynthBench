@@ -107,6 +107,8 @@ replaces its answer.
 `results` has one entry per dataset. `sps` is the overall match with real people
 from 0 to 1, and `sps_interval` its 95% interval. `p_dist`, `p_rank` and
 `p_refuse` are its parts: answer shares, order of options, and refusal rate.
+`on_leaderboard` is true once that result is on the leaderboard. It stays false for
+the detailed 684-question result, which only gets its own page.
 [METHODOLOGY.md](../METHODOLOGY.md) explains them.
 
 **Submitting a real run asks us to publish it.** Your scores, answer shares, one

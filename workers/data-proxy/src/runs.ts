@@ -216,6 +216,8 @@ async function runView(config: RunsConfig, run: RunRow, now: Date) {
       ? {
           results: state.results.map((r) => ({
             ...r,
+            // Stored as "counts for the leaderboard", so it's true before publication too.
+            on_leaderboard: status === "published" && r.on_leaderboard === true,
             ...(status === "published" ? { url: `https://synthbench.org/run/${r.run}/` } : {}),
           })),
         }
