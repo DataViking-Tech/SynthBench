@@ -10,12 +10,15 @@ from the artifacts without CI noticing (tests/test_findings_drift.py).
 Usage:
     python scripts/generate-findings-md.py            # rewrite FINDINGS.md
     python scripts/generate-findings-md.py --check    # exit 1 on drift
+    python scripts/generate-findings-md.py --leaderboard-json site/src/data/leaderboard.json
+                                                      # also refresh its findings block
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import logging
 import re
 import sys
@@ -460,14 +463,25 @@ def regenerate(text: str, findings: dict) -> str:
     return out
 
 
-def build(findings_md: Path, results_dir: Path) -> tuple[str, str]:
+def replace_findings_block(text: str, findings: dict) -> str:
+    """Swap the top-level "findings" value in leaderboard.json, nothing else."""
+    if json.loads(text)["findings"] == findings:
+        return text
+    key = '\n  "findings": '
+    start = text.index(key) + len(key)
+    _, end = json.JSONDecoder().raw_decode(text, start)
+    block = json.dumps(findings, indent=2, ensure_ascii=False).replace("\n", "\n  ")
+    return text[:start] + block + text[end:]
+
+
+def build(findings_md: Path, results_dir: Path) -> tuple[str, str, dict]:
     from synthbench.findings import build_findings, load_valid_results
 
     logging.disable(logging.WARNING)  # silence expected recompute-divergence noise
     results, excluded = load_valid_results(results_dir)
     findings = build_findings(results, excluded, results_dir=results_dir)
     original = findings_md.read_text()
-    return original, regenerate(original, findings)
+    return original, regenerate(original, findings), findings
 
 
 def main() -> int:
@@ -477,9 +491,14 @@ def main() -> int:
     parser.add_argument(
         "--results-dir", type=Path, default=REPO_ROOT / "leaderboard-results"
     )
+    parser.add_argument(
+        "--leaderboard-json",
+        type=Path,
+        help="also refresh the findings block in this file",
+    )
     args = parser.parse_args()
 
-    original, regenerated = build(args.findings_md, args.results_dir)
+    original, regenerated, findings = build(args.findings_md, args.results_dir)
     if args.check:
         if original != regenerated:
             sys.stderr.write(
@@ -503,6 +522,12 @@ def main() -> int:
         print(f"Rewrote generated sections in {args.findings_md}")
     else:
         print("No changes.")
+    if args.leaderboard_json:
+        text = args.leaderboard_json.read_text()
+        updated = replace_findings_block(text, findings)
+        if updated != text:
+            args.leaderboard_json.write_text(updated)
+            print(f"Refreshed the findings block in {args.leaderboard_json}")
     return 0
 
 

@@ -222,6 +222,9 @@ print(json.dumps(status, indent=2))
   runner (`src/synthbench/api_submission.py`) and opens a pull request from
   `submission/<id>`. Merge it to publish, close it to decline.
   `submission-reviewed.yml` records which.
+- Merge one submission at a time. Each updates the same screenshots, so the next
+  may then conflict. To rebuild it on the new `main`, run the Process Submission
+  workflow again with the same inputs.
 - Contact emails are in `score_runs.metadata` in Supabase. Find the run by its
   `submission_id`.
 - A run stuck in `validating` means the workflow failed for our own reasons. Fix

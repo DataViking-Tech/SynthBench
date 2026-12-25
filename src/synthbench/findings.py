@@ -1022,8 +1022,18 @@ def build_findings(
     ``results_dir`` (the directory the results were loaded from) lets the
     ensemble error-correlation block resolve the exact constituent files
     named in ``ensemble_sources``; without it that block is empty.
+
+    Systems submitted over the scoring API are left out: their answers are
+    self-reported, so they must not change what our own experiments say.
     """
+    from synthbench.leaderboard import provider_framework
+
     excluded_run_ids = excluded_run_ids or set()
+    results = [
+        r
+        for r in results
+        if provider_framework(r.get("config", {}).get("provider", "")) != "external"
+    ]
 
     temperature_sweep = _build_temperature_sweep(results)
     template_comparison = _build_template_comparison(results)

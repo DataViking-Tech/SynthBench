@@ -303,6 +303,9 @@ jobs:
             python scripts/strip-gated-distributions.py "$dest"
             git add "$dest"
           done
+          # tests/test_findings_drift.py fails if these don't match the results.
+          python scripts/generate-findings-md.py --leaderboard-json site/src/data/leaderboard.json
+          git add FINDINGS.md site/src/data/leaderboard.json
           git config user.name "synthbench-submit-bot"
           git config user.email "submit-bot@synthbench.org"
           git commit -m "$title"
