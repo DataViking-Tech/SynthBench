@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import random
+import re
 import shutil
 from pathlib import Path
 
@@ -194,6 +195,49 @@ def test_full_set_gives_a_leaderboard_file_and_a_run_page_file():
     assert [
         r["on_leaderboard"] for r in api.summarize({"a": results[0], "b": results[1]})
     ] == [True, False]
+
+
+def test_every_question_of_every_dataset_is_offered():
+    datasets = BENCH["datasets"]
+    assert {ds: len(d["questions"]) for ds, d in datasets.items()} == {
+        "opinionsqa": 684,
+        "subpop": 3344,
+        "gss": 75,
+        "globalopinionqa": 2555,
+        "ntia (Nov 2023)": 79,
+    }
+    assert len(_questions("all-v1")) == 6737
+    # The registries list every question we know the wording of.
+    for path in (ROOT / "data" / "question-text-registries").glob("*.json"):
+        known = json.loads(path.read_text(encoding="utf-8"))["questions"]
+        served = {q["id"]: q["text"] for q in datasets[path.stem]["questions"]}
+        assert served == known
+    for d in datasets.values():
+        assert d["source"] and d["license"] and d["source_url"].startswith("https://")
+        for q in d["questions"]:
+            assert 2 <= len(set(q["options"])) == len(q["options"]) <= 26, q["id"]
+
+
+def test_a_run_of_everything_includes_the_ranked_index():
+    results = api.score_bundle(
+        _bundle("all-v1"), submission_id=7, benchmarks=BENCH, answer_key=_fake_key
+    )
+    sizes = [
+        (d["config"]["dataset"], len(d["per_question"]), d["config"].get("suite"))
+        for d in results.values()
+    ]
+    assert sizes == [
+        ("opinionsqa", 100, None),
+        ("opinionsqa", 684, "routing"),
+        ("subpop", 100, None),
+        ("subpop", 3344, "routing"),
+        ("gss", 75, None),
+        ("globalopinionqa", 100, None),
+        ("globalopinionqa", 2555, "routing"),
+        ("ntia (Nov 2023)", 79, None),
+    ]
+    # Run ids become file names and URLs.
+    assert all(re.fullmatch(r"[A-Za-z0-9._-]+", stem) for stem in results)
 
 
 def test_better_answers_score_higher():

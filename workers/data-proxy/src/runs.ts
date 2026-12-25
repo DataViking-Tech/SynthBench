@@ -40,8 +40,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_START_BYTES = 64 * 1024;
 /** A submit call that died midway can be retried after this long. */
 const STALE_SUBMIT_MS = 10 * 60 * 1000;
-/** Rows of answers read at a time while building a bundle. */
-const ANSWER_PAGE = 150;
+/**
+ * Rows of answers read at a time while building a bundle. Large enough that a
+ * run of every question stays under 50 subrequests, Cloudflare's lowest limit.
+ */
+const ANSWER_PAGE = 300;
+/** Bytes per part of a staged bundle. R2's minimum is 5 MiB. */
+const STAGE_PART_BYTES = 8 * 1024 * 1024;
+/** Most rows PostgREST returns for one request. */
+const DB_PAGE = 1000;
 /** Error details and missing ids listed in one response. */
 const MAX_LISTED = 100;
 
@@ -149,12 +156,23 @@ async function loadRun(config: RunsConfig, userId: string, id: string): Promise<
   return found[0] ?? null;
 }
 
-/** Ids answered so far. Question sets stay under PostgREST's 1000-row page. */
-async function answeredIds(config: RunsConfig, runId: string): Promise<Set<string>> {
-  const found = await rows<{ question_id: string }>(
-    db(config, "GET", "score_run_answers", { run_id: `eq.${runId}`, select: "question_id" }),
+/** Ids answered so far. PostgREST returns at most 1000 rows at a time. */
+async function answeredIds(config: RunsConfig, run: RunRow): Promise<Set<string>> {
+  const pages = Math.ceil(questionsOf(run.benchmark_id).size / DB_PAGE);
+  const found = await Promise.all(
+    Array.from({ length: pages }, (_, i) =>
+      rows<{ question_id: string }>(
+        db(config, "GET", "score_run_answers", {
+          run_id: `eq.${run.id}`,
+          select: "question_id",
+          order: "question_id",
+          limit: String(DB_PAGE),
+          offset: String(i * DB_PAGE),
+        }),
+      ),
+    ),
   );
-  return new Set(found.map((r) => r.question_id));
+  return new Set(found.flat().map((r) => r.question_id));
 }
 
 // ---------- Views ----------
@@ -191,7 +209,7 @@ async function runView(config: RunsConfig, run: RunRow, now: Date) {
       ...base,
       status: isExpired(run, now) ? "expired" : "open",
       expires_at: run.expires_at,
-      ...progress(run, await answeredIds(config, run.id)),
+      ...progress(run, await answeredIds(config, run)),
     };
   }
   let state: SubmissionState | undefined;
@@ -427,8 +445,76 @@ async function putAnswers(
     ...(good.size ? {} : { error: "no answer in this upload could be saved" }),
     saved: good.size,
     errors,
-    ...progress(run, await answeredIds(config, run.id)),
+    ...progress(run, await answeredIds(config, run)),
   });
+}
+
+/**
+ * Write the run and its answers to R2 as one JSON object.
+ *
+ * It's a multipart upload fed one page of answers at a time: a run of every
+ * question has about 200,000 answers, too many to hold in a Worker's memory.
+ */
+async function stageBundle(config: RunsConfig, run: RunRow, key: string, now: Date): Promise<void> {
+  const { contact_email: _private, ...metadata } = run.metadata;
+  const upload = await config.bucket.createMultipartUpload(key, {
+    httpMetadata: { contentType: "application/json" },
+    customMetadata: { user_id: run.user_id, run_id: run.id, auth_method: "api_key" },
+  });
+  try {
+    const parts: R2UploadedPart[] = [];
+    const encoder = new TextEncoder();
+    // R2 wants every part but the last to be the same size.
+    const part = new Uint8Array(STAGE_PART_BYTES);
+    let used = 0;
+    const flush = async () => {
+      parts.push(await upload.uploadPart(parts.length + 1, part.slice(0, used)));
+      used = 0;
+    };
+    const write = async (text: string) => {
+      let bytes = encoder.encode(text);
+      while (bytes.length) {
+        const n = Math.min(bytes.length, part.length - used);
+        part.set(bytes.subarray(0, n), used);
+        used += n;
+        bytes = bytes.subarray(n);
+        if (used === part.length) await flush();
+      }
+    };
+
+    const head = JSON.stringify({
+      kind: "synthbench-api-run",
+      benchmark_id: run.benchmark_id,
+      submitted_at: now.toISOString(),
+      metadata,
+    });
+    await write(`${head.slice(0, -1)},"answers":{`);
+    let count = 0;
+    for (;;) {
+      const page = await rows<{ question_id: string; samples: Sample[] }>(
+        db(config, "GET", "score_run_answers", {
+          run_id: `eq.${run.id}`,
+          select: "question_id,samples",
+          order: "question_id",
+          limit: String(ANSWER_PAGE),
+          offset: String(count),
+        }),
+      );
+      for (const r of page) {
+        const entry = `${JSON.stringify(r.question_id)}:${JSON.stringify(r.samples)}`;
+        await write(count++ ? `,${entry}` : entry);
+      }
+      if (page.length < ANSWER_PAGE) break;
+    }
+    const total = questionsOf(run.benchmark_id).size;
+    if (count !== total) throw new Error(`staged ${count} of ${total} answers`);
+    await write("}}");
+    if (used) await flush();
+    await upload.complete(parts);
+  } catch (err) {
+    await upload.abort().catch(() => undefined);
+    throw err;
+  }
 }
 
 async function submitRun(
@@ -443,7 +529,7 @@ async function submitRun(
     return reply(200, await runView(config, run, now));
   }
   if (isExpired(run, now)) return fail(410, "this run has expired; start a new one");
-  const done = progress(run, await answeredIds(config, run.id));
+  const done = progress(run, await answeredIds(config, run));
   if (done.missing.length) {
     return fail(422, `${done.total - done.answered} question(s) have no answers yet`, done);
   }
@@ -499,36 +585,8 @@ async function submitRun(
   let submissionId: number | null = null;
   let filePath: string;
   try {
-    const answers: Record<string, Sample[]> = {};
-    for (let offset = 0; ; offset += ANSWER_PAGE) {
-      const page = await rows<{ question_id: string; samples: Sample[] }>(
-        db(config, "GET", "score_run_answers", {
-          run_id: `eq.${run.id}`,
-          select: "question_id,samples",
-          order: "question_id",
-          limit: String(ANSWER_PAGE),
-          offset: String(offset),
-        }),
-      );
-      for (const r of page) answers[r.question_id] = r.samples;
-      if (page.length < ANSWER_PAGE) break;
-    }
-    const { contact_email: _private, ...metadata } = run.metadata;
     filePath = stagingKeyFor(run.user_id, now);
-    await config.bucket.put(
-      filePath,
-      JSON.stringify({
-        kind: "synthbench-api-run",
-        benchmark_id: run.benchmark_id,
-        submitted_at: now.toISOString(),
-        metadata,
-        answers,
-      }),
-      {
-        httpMetadata: { contentType: "application/json" },
-        customMetadata: { user_id: run.user_id, run_id: run.id, auth_method: "api_key" },
-      },
-    );
+    await stageBundle(config, run, filePath, now);
     const input: InsertRowInput = {
       userId: run.user_id,
       filePath,
@@ -639,7 +697,7 @@ export async function handleRuns(
       const all = [...questionsOf(run.benchmark_id).values()];
       const skip =
         url.searchParams.get("missing") === "true"
-          ? await answeredIds(config, run.id)
+          ? await answeredIds(config, run)
           : new Set<string>();
       return reply(200, {
         run_id: run.id,

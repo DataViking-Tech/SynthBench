@@ -8,6 +8,7 @@ injected fake S3 client (no boto3 round-trip).
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -187,3 +188,38 @@ def test_uploader_default_client_requires_boto3(monkeypatch):
     with pytest.raises(R2ConfigError) as exc:
         R2Uploader(cfg)
     assert "boto3" in str(exc.value)
+
+
+def test_parallel_uploads_everything_before_the_block_ends():
+    uploader, client = _uploader_with_fake()
+    slow = client.put_object
+
+    def put_object(**kwargs):
+        time.sleep(0.01)
+        return slow(**kwargs)
+
+    client.put_object = put_object
+    with uploader.parallel(workers=8):
+        for i in range(100):
+            uploader.put_json(f"q/{i}.json", {"i": i})
+    assert sorted(c["Key"] for c in client.calls) == sorted(
+        f"q/{i}.json" for i in range(100)
+    )
+    assert uploader.object_count == 100
+    uploader.put_json("after.json", {})  # back to one at a time
+    assert client.calls[-1]["Key"] == "after.json"
+
+
+@pytest.mark.parametrize("bad", [0, 60, 99])
+def test_parallel_raises_when_any_upload_fails(bad):
+    uploader, client = _uploader_with_fake()
+
+    def put_object(**kwargs):
+        if kwargs["Key"] == f"q/{bad}.json":
+            raise OSError("R2 is down")
+
+    client.put_object = put_object
+    with pytest.raises(OSError, match="R2 is down"):
+        with uploader.parallel(workers=4):
+            for i in range(100):
+                uploader.put_json(f"q/{i}.json", {"i": i})

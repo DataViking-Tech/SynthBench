@@ -19,13 +19,34 @@ Base URL: `https://api.synthbench.org`. Quick start with `curl`:
 | `benchmark_id` | Questions | Answers | What you get |
 | --- | --- | --- | --- |
 | `index-v1` | 375 | 11,250 | A ranked place on the main leaderboard |
-| `opinionsqa-100-v1` | 100 | 3,000 | A row for the OpinionsQA dataset, not ranked overall |
-| `opinionsqa-full-v1` | 684 | 20,520 | The same row, plus a detailed page for all 684 questions |
+| `all-v1` | 6,737 | 202,110 | The same ranked place, plus every question in all five datasets |
+| `opinionsqa-full-v1` | 684 | 20,520 | A row for OpinionsQA, plus a detailed page for all its questions |
+| `subpop-full-v1` | 3,344 | 100,320 | The same for SubPOP |
+| `globalopinionqa-full-v1` | 2,555 | 76,650 | The same for GlobalOpinionQA |
+| `gss-full-v1` | 75 | 2,250 | A row for GSS |
+| `ntia-full-v1` | 79 | 2,370 | A row for NTIA, for reference |
+| `opinionsqa-100-v1` | 100 | 3,000 | A row for OpinionsQA only |
 | `practice-v1` | 5 | 15 | A check of your integration |
 
 `index-v1` covers OpinionsQA, SubPOP, GSS and GlobalOpinionQA. Every system on the
-leaderboard answered these same questions. A set never changes once it's
+leaderboard answered these same questions, so only they count toward your rank.
+`all-v1` includes them: you don't need to run both. A set never changes once it's
 published; a changed one gets a new id.
+
+### Where the questions come from
+
+| Dataset | Source | License |
+| --- | --- | --- |
+| OpinionsQA | Pew Research Center's American Trends Panel, via Santurkar et al. 2023 | Pew Research Center terms of use |
+| SubPOP | Pew Research Center's American Trends Panel and NORC's General Social Survey, via Suh et al. 2025 | CC BY-NC-SA 4.0 |
+| GlobalOpinionQA | Pew Global Attitudes and the World Values Survey, via Durmus et al. 2023 | CC BY-NC-SA 4.0 |
+| GSS | NORC's General Social Survey, 2024 | Public domain |
+| NTIA | NTIA Internet Use Survey, November 2023 | Public domain |
+
+Use the questions only to run this benchmark. SubPOP and GlobalOpinionQA are
+licensed for non-commercial use, and that covers what you do with their questions
+too. These survey organizations haven't reviewed or endorsed any result here.
+`GET /v1/benchmarks/{id}` repeats the source and license of each dataset.
 
 ## Endpoints
 
@@ -107,9 +128,10 @@ replaces its answer.
 `results` has one entry per dataset. `sps` is the overall match with real people
 from 0 to 1, and `sps_interval` its 95% interval. `p_dist`, `p_rank` and
 `p_refuse` are its parts: answer shares, order of options, and refusal rate.
-`on_leaderboard` is true once that result is on the leaderboard. It stays false for
-the detailed 684-question result, which only gets its own page.
 [METHODOLOGY.md](../METHODOLOGY.md) explains them.
+
+`on_leaderboard` is true once that result is on the leaderboard. It stays false for
+a full dataset's detailed result, which only gets its own page.
 
 **Submitting a real run asks us to publish it.** Your scores, answer shares, one
 raw answer per question and your public metadata go into a public GitHub pull
@@ -119,7 +141,7 @@ produced.
 
 ## Limits
 
-- 100 questions and 4 MB per upload
+- 100 questions and 4 MB per upload, so `all-v1` takes 68 uploads
 - 10 open runs at a time, each open for 30 days
 - 5 scored runs per day. Practice runs don't count.
 
@@ -218,6 +240,8 @@ print(json.dumps(status, indent=2))
   in `benchmarks.ts` beside it.
 - Question sets are built by `scripts/build-api-benchmarks.py` into
   `data/benchmarks/benchmarks.json`. Never change a published set; add a `-v2`.
+  Before adding a question, make sure we hold its human answers: a run with a
+  question we can't score never leaves `validating`.
 - `process-submission.yml` replays the answers through the normal benchmark
   runner (`src/synthbench/api_submission.py`) and opens a pull request from
   `submission/<id>`. Merge it to publish, close it to decline.

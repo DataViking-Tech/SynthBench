@@ -26,8 +26,15 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Mapping, Protocol
+from typing import Iterator, Mapping, Protocol
+
+
+#: Uploads in flight inside :meth:`R2Uploader.parallel`.
+UPLOAD_WORKERS = 16
 
 
 class R2ConfigError(RuntimeError):
@@ -88,6 +95,7 @@ class _S3Client(Protocol):
 def _build_default_client(config: R2Config) -> _S3Client:
     try:
         import boto3
+        from botocore.config import Config
     except ImportError as e:
         raise R2ConfigError(
             "boto3 is required for R2 uploads. Install via "
@@ -99,6 +107,7 @@ def _build_default_client(config: R2Config) -> _S3Client:
         aws_access_key_id=config.access_key_id,
         aws_secret_access_key=config.secret_access_key,
         region_name="auto",
+        config=Config(max_pool_connections=UPLOAD_WORKERS),
     )
 
 
@@ -119,6 +128,7 @@ class R2Uploader:
         self._config = config
         self._client = client if client is not None else _build_default_client(config)
         self._object_count = 0
+        self._submit = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "R2Uploader":
@@ -133,6 +143,39 @@ class R2Uploader:
         """Number of put_json calls made through this uploader."""
         return self._object_count
 
+    @contextmanager
+    def parallel(self, workers: int = UPLOAD_WORKERS) -> Iterator[None]:
+        """Send ``put_json`` calls made inside the block concurrently.
+
+        The block only ends once every upload has finished, and raises the
+        first failure, so a publish can't report success with objects missing.
+        After a failure, later calls raise it straight away.
+        """
+        # Bounds the bodies held in memory while uploads catch up.
+        slots = threading.Semaphore(workers * 4)
+        failed: list[BaseException] = []
+
+        def done(future: Future) -> None:
+            if error := future.exception():
+                failed.append(error)
+            slots.release()
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+
+            def submit(**request: object) -> None:
+                if failed:
+                    raise failed[0]
+                slots.acquire()
+                pool.submit(self._client.put_object, **request).add_done_callback(done)
+
+            self._submit = submit
+            try:
+                yield
+            finally:
+                self._submit = None
+        if failed:
+            raise failed[0]
+
     def put_json(self, key: str, payload: object) -> None:
         """Upload ``payload`` as minified JSON to ``key`` in the bucket.
 
@@ -142,7 +185,7 @@ class R2Uploader:
         body = json.dumps(payload, separators=(",", ":"), sort_keys=False).encode(
             "utf-8"
         )
-        self._client.put_object(
+        (self._submit or self._client.put_object)(
             Bucket=self._config.bucket,
             Key=key.lstrip("/"),
             Body=body,
