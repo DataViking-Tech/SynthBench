@@ -552,7 +552,10 @@ describe("results", () => {
     const review = (await call("GET", `/v1/runs/${run}`)).json;
     expect(review).toMatchObject({ status: "in_review", review_url: row.review_url });
     expect(review.results[0]).toEqual({ run: "api_acme_x", on_leaderboard: false, sps: 0.8 });
+    const listed = async () => (await call("GET", "/v1/runs")).json.runs[0].status;
+    expect(await listed()).toBe("in_review");
     row.status = "rejected";
+    expect(await listed()).toBe("rejected");
     const declined = (await call("GET", `/v1/runs/${run}`)).json;
     expect(declined.results[0].on_leaderboard).toBe(false);
     row.status = "published";
