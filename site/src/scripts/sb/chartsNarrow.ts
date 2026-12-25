@@ -59,7 +59,11 @@ const svgEl = (parent: HTMLElement, width: number, height: number, label: string
 // ---------- Raw, persona, ensemble ----------
 
 export function ladderNarrow(el: HTMLElement, W: number, pool: SystemConfig[]): string[] {
-  const fams = [...new Set(pool.filter((c) => c.method !== "ensemble").map((c) => c.baseId))];
+  const fams = [
+    ...new Set(
+      pool.filter((c) => c.method === "raw" || c.method === "althing").map((c) => c.baseId),
+    ),
+  ];
   const rows = fams
     .map((id) => {
       const a = pool.find((c) => c.baseId === id && c.method === "raw");

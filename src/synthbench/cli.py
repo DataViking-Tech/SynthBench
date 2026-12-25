@@ -305,8 +305,9 @@ main.add_command(_submit_adapter_cmd)
 @click.option(
     "--wait",
     is_flag=True,
-    help="With --submit: poll submission status until published/rejected. Exit "
-    "code 0 on published, 1 on rejected/error, 2 on timeout.",
+    help="With --submit: poll until the submission passes validation or is "
+    "rejected. Exit code 0 on passed (a maintainer then reviews it), 1 on "
+    "rejected/error, 2 on timeout.",
 )
 @click.option(
     "--api-key",
@@ -943,7 +944,8 @@ def _submit_and_maybe_wait(
     a code the CI job can branch on.
 
     Exit code contract (documented in the `synthbench run --submit` help):
-        0  — submitted, and if --wait, status=published (leaderboard updated)
+        0  — submitted, and if --wait, it passed validation (status=in_review,
+              or published if a maintainer already merged it)
         1  — submission rejected by the Worker, OR rejected by the validator,
               OR a hard error (bad key, HTTP 5xx)
         2  — --wait timed out before the validator reached a terminal state
@@ -990,9 +992,15 @@ def _submit_and_maybe_wait(
                 err=True,
             )
             return
-        # Only "rejected" remains for StatusResult since TERMINAL_STATUSES is
-        # {"published", "rejected"}. Surface the reason so CI logs tell the
-        # user what to fix without them having to click through /account.
+        if result.status == "in_review":
+            click.echo(
+                "  ✓ passed validation; a maintainer will review it before it "
+                "goes on the leaderboard",
+                err=True,
+            )
+            return
+        # Only "rejected" remains of TERMINAL_STATUSES. Surface the reason so CI
+        # logs tell the user what to fix without a trip to /account.
         reason = result.rejection_reason or "(no reason given)"
         click.echo(f"  ✗ rejected: {reason}", err=True)
         sys.exit(1)

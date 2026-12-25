@@ -15,9 +15,10 @@ export interface SubmissionRow {
   framework: string | null;
   n_questions: number | null;
   file_path: string;
-  status: "validating" | "rejected" | "published";
+  status: "validating" | "in_review" | "rejected" | "published";
   rejection_reason: string | null;
   leaderboard_entry_id: string | null;
+  review_url: string | null;
 }
 
 export type SubmissionStatus = SubmissionRow["status"];
@@ -126,7 +127,7 @@ export async function listMySubmissions(userId: string): Promise<SubmissionRow[]
   const { data, error } = await client
     .from("submissions")
     .select(
-      "id, submitted_at, model_name, dataset, framework, n_questions, file_path, status, rejection_reason, leaderboard_entry_id",
+      "id, submitted_at, model_name, dataset, framework, n_questions, file_path, status, rejection_reason, leaderboard_entry_id, review_url",
     )
     .eq("user_id", userId)
     .order("submitted_at", { ascending: false })

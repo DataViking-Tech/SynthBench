@@ -26,6 +26,7 @@ const STATIC_PATHS = [
   "leaderboard/",
   "methodology/",
   "submit/",
+  "submit/api/",
 ] as const;
 
 const xmlEscape = (s: string): string =>

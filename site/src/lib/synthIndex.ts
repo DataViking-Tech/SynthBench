@@ -31,7 +31,7 @@ export const CORE_DATASETS = ["opinionsqa", "subpop", "gss", "globalopinionqa"] 
 // internet use, not opinions, so it stays out of the Index.
 export const ALL_DATASETS = [...CORE_DATASETS, "ntia"] as const;
 
-export type Method = "raw" | "althing" | "ensemble" | "baseline";
+export type Method = "raw" | "althing" | "ensemble" | "external" | "baseline";
 
 export interface DatasetMeta {
   id: string;
@@ -131,6 +131,7 @@ const LAB_BY_PREFIX: Record<string, string> = {
 type CeilingBlock = Record<string, { overall?: { mean?: number; quality_flag?: string } }>;
 
 function methodOf(e: LeaderboardEntry): Method {
+  if (e.framework === "external") return "external";
   if (e.is_baseline) return "baseline";
   if (e.is_ensemble) return "ensemble";
   return e.provider_id === "synthpanel" || e.provider_id === "althing" || e.framework === "product"
@@ -203,7 +204,7 @@ export function buildIndexData(raw: SynthBenchData): IndexData {
     ].join("|");
     const prefix = modelId.includes("/") ? modelId.split("/")[0] : "";
     let base: string;
-    if (method === "ensemble") base = e.model;
+    if (method === "ensemble" || method === "external") base = e.model;
     else if (method === "baseline")
       base = modelId === "random-baseline" ? "Random answers" : "Majority answer";
     else base = MODEL_NAMES[modelId] ?? modelName(modelId);
@@ -220,7 +221,10 @@ export function buildIndexData(raw: SynthBenchData): IndexData {
           id: normalizeModelId(m.model_id),
           method: (m.framework === "raw" ? "raw" : "althing") as Method,
         })),
-        lab: method === "ensemble" ? "DataViking" : (LAB_BY_PREFIX[prefix] ?? "Other"),
+        lab:
+          method === "ensemble"
+            ? "DataViking"
+            : (e.submission?.organization ?? LAB_BY_PREFIX[prefix] ?? "Other"),
         method,
         variant,
         harness: e.harness ?? null,

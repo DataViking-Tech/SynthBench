@@ -753,6 +753,31 @@ def _build_demographic_scorecard(r: dict) -> dict | None:
     return {"dataset": dataset, "dimensions": dimensions}
 
 
+def _submission_fields(cfg: dict) -> dict | None:
+    """What a third party told us about a system it submitted through the API.
+
+    ``None`` for our own runs. Scores of these rows are computed by us; the
+    answers behind them are self-reported.
+    """
+    sub = cfg.get("submission")
+    if not isinstance(sub, dict) or sub.get("source") != "api":
+        return None
+    return {
+        k: sub[k]
+        for k in (
+            "organization",
+            "system_name",
+            "system_version",
+            "url",
+            "method",
+            "models",
+            "survey_data_use",
+            "survey_data_notes",
+        )
+        if sub.get(k)
+    }
+
+
 def _build_entry(
     r: dict,
     rank: int,
@@ -760,7 +785,11 @@ def _build_entry(
 ) -> dict:
     """Build a leaderboard entry from a result dict."""
     from synthbench.config_id import build_config_id, runnable_ids
-    from synthbench.leaderboard import display_provider_name, provider_framework
+    from synthbench.leaderboard import (
+        display_provider_name,
+        is_ensemble_provider,
+        provider_framework,
+    )
 
     cfg = r.get("config", {})
     provider_raw = cfg.get("provider", "unknown")
@@ -776,7 +805,7 @@ def _build_entry(
     agg = r.get("aggregate", {})
 
     is_baseline = framework == "baseline"
-    is_ensemble = "ensemble" in provider_raw.lower()
+    is_ensemble = is_ensemble_provider(provider_raw)
 
     tpl_stem = _tpl_name(cfg.get("prompt_template"))
     config_id, _ = build_config_id(
@@ -860,6 +889,9 @@ def _build_entry(
     harness = cfg.get("harness")
     if harness:
         entry["harness"] = harness
+    submission = _submission_fields(cfg)
+    if submission:
+        entry["submission"] = submission
 
     # Per-topic full SPS (routing taxonomy, see synthbench.topics)
     per_question = r.get("per_question", [])
@@ -959,9 +991,16 @@ def _build_findings(
     error-correlation block resolve constituent files by name.
     """
     from synthbench.findings import build_findings
+    from synthbench.leaderboard import is_api_provider
 
+    # Findings are claims about systems we ran ourselves.
+    ours = [
+        r
+        for r in results
+        if not is_api_provider((r.get("config") or {}).get("provider", ""))
+    ]
     return build_findings(
-        results, {e["run_id"] for e in excluded_runs}, results_dir=results_dir
+        ours, {e["run_id"] for e in excluded_runs}, results_dir=results_dir
     )
 
 
@@ -1792,6 +1831,7 @@ def _build_index_entry(
         "timestamp": timestamp,
         "is_baseline": is_baseline,
         "is_ensemble": is_ensemble,
+        **({"submission": sub} if (sub := _submission_fields(cfg)) else {}),
     }
 
 
@@ -2138,7 +2178,11 @@ def publish_runs(
     should surface a prominent warning when it is non-zero.
     """
     from synthbench.config_id import build_config_id
-    from synthbench.leaderboard import display_provider_name, provider_framework
+    from synthbench.leaderboard import (
+        display_provider_name,
+        is_ensemble_provider,
+        provider_framework,
+    )
 
     import shutil
 
@@ -2225,8 +2269,8 @@ def publish_runs(
         display_name = display_provider_name(provider_raw)
         framework_taxonomy = provider_framework(provider_raw)
         is_baseline = framework_taxonomy == "baseline" or parsed.framework == "baseline"
-        is_ensemble = (
-            parsed.framework == "ensemble" or "ensemble" in provider_raw.lower()
+        is_ensemble = parsed.framework == "ensemble" or is_ensemble_provider(
+            provider_raw
         )
 
         run_id = _run_id_from_path(jf)
@@ -2453,7 +2497,11 @@ def _collect_question_rollups(
     but deliberately excluded from the summary stats.
     """
     from synthbench.config_id import build_config_id
-    from synthbench.leaderboard import display_provider_name, provider_framework
+    from synthbench.leaderboard import (
+        display_provider_name,
+        is_ensemble_provider,
+        provider_framework,
+    )
     from synthbench.topics import topic_for
 
     # (dataset, key) → rollup skeleton (question text, options, human dist)
@@ -2479,7 +2527,7 @@ def _collect_question_rollups(
         # Ensembles are partitioned into the aggregated bucket so they
         # don't muddy the cross-model trendslop summary but remain visible
         # on the per-question page.
-        is_ensemble = "ensemble" in provider_raw.lower()
+        is_ensemble = is_ensemble_provider(provider_raw)
 
         dataset = cfg.get("dataset", "unknown")
         display_name = display_provider_name(provider_raw)

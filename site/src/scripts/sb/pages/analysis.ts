@@ -297,9 +297,14 @@ mount(
       },
     };
     if (st.view === "shares") notes = sharesOrder(chartEl, W, list, !st.withRefs);
-    else if (st.view === "ladder")
+    else if (st.view === "ladder") {
       notes = W < LADDER_NARROW ? ladderNarrow(chartEl, W, list) : ladder(chartEl, W, list);
-    else if (st.view === "datasets")
+      const left = list.filter((c) => c.method === "external").length;
+      if (left)
+        notes.push(
+          `${left} third-party ${left === 1 ? "system isn't" : "systems aren't"} shown here: this chart compares raw prompts, personas and ensembles.`,
+        );
+    } else if (st.view === "datasets")
       notes =
         W < DATASETS_NARROW
           ? byDatasetNarrow(chartEl, W, list, cap)

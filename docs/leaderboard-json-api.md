@@ -75,7 +75,8 @@ Always present on every row:
 | `provider` | string | Display name of the system under test. |
 | `model` | string | Concrete model identity (often equal to `provider`). |
 | `dataset` | string | One of the `datasets` array above. |
-| `framework` | string | `product`, `raw`, `althing`, ... |
+| `framework` | string | `product`, `raw`, `baseline`, or `external` (a third-party system submitted through the scoring API) |
+| `submission` | object | Only on `external` rows: what the submitter reported about its system (`organization`, `system_name`, `system_version`, `method`, `models`, `survey_data_use`, optional `url` and `survey_data_notes`). We computed the scores; the answers are self-reported |
 | `sps` | float | Synthetic Population Similarity score, [0, 1]. |
 | `p_dist` / `p_rank` / `p_refuse` | float | SPS sub-metrics. |
 | `jsd` | float | Jensen–Shannon divergence to human distribution. |

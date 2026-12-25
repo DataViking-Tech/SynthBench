@@ -57,24 +57,28 @@ export const datasetPopulation = (id: string): string =>
 
 // ---------- Methods ----------
 
-export type MethodId = "raw" | "althing" | "ensemble" | "baseline";
+export type MethodId = "raw" | "althing" | "ensemble" | "external" | "baseline";
 
 export const METHOD_NAMES: Record<MethodId, { label: string; short: string }> = {
   raw: { label: "Raw LLM", short: "raw" },
   althing: { label: "Althing persona", short: "persona" },
   ensemble: { label: "Ensemble", short: "ensemble" },
+  external: { label: "Third-party system", short: "third-party" },
   baseline: { label: "Baseline", short: "baseline" },
 };
 
 /**
  * Method of a run from its framework string. "synthpanel" is Althing's name
  * before the rename, "product" its leaderboard framework tag; "openrouter" is a
- * raw call routed through OpenRouter.
+ * raw call routed through OpenRouter. "api" (run files) and "external"
+ * (leaderboard) are systems their makers submitted through the scoring API.
  */
 export function methodOf(
   framework: string | null | undefined,
   opts: { ensemble?: boolean; baseline?: boolean; label?: string } = {},
 ): MethodId {
+  // First: a third party may call its system "Ensemble" anything.
+  if (framework === "external" || framework === "api") return "external";
   if (opts.baseline || framework === "baseline") return "baseline";
   if (opts.ensemble || framework === "ensemble" || /^Ensemble\b/.test(opts.label ?? ""))
     return "ensemble";
@@ -266,6 +270,8 @@ export function systemFullName(p: SystemNameParts): string {
 /** Short name without the method (charts show the method by colour). */
 export function systemShortName(p: SystemNameParts): string {
   if (p.method === "ensemble") return ensembleNames(p.base).short;
+  // "Acme Panel 2.1 (Acme Research)": the organization is shown beside it.
+  if (p.method === "external") return p.base.replace(/ \([^()]*\)$/, "");
   return `${modelShortName(p.base)}${p.harness ? ` ${harnessTag(p.harness)}` : ""}`;
 }
 
@@ -314,7 +320,11 @@ export function runSystem(r: {
     const slug = r.config_id?.split("--")[1];
     const fromModel = r.model && !/^Althing \(|^Ensemble/.test(r.model) ? r.model : null;
     const id = slug ?? fromModel;
-    if (id && BY_SLUG.has(slugKey(id))) {
+    if (method === "external") {
+      // Never matched against known models, whatever the system is called.
+      base = label;
+      modelKey = `external:${label}`;
+    } else if (id && BY_SLUG.has(slugKey(id))) {
       modelKey = canonicalModelId(id);
       base = modelName(id);
     } else {

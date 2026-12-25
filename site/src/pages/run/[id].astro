@@ -85,6 +85,15 @@ const members = isEnsemble && sys.short !== sys.full ? sys.full : null;
 const scale = indexScales(leaderboardRaw as unknown as SynthBenchData)[datasetId(entry.dataset)];
 const runIndex = spsToIndex(entry.sps, scale);
 const settings = settingsLabel(entry, { n: false });
+// Third-party systems: what the submitter told us about how it answers.
+const sub = entry.submission;
+const SURVEY_DATA_USE = {
+  none: "Not used",
+  training: "Used in training",
+  retrieval: "Looked up while answering",
+  both: "Used in training and looked up while answering",
+  unknown: "Unknown",
+};
 
 // Public aggregates from runs-index.json. They render immediately and stay
 // when the per-question artifact is gated; the run JSON (when it loads)
@@ -166,6 +175,47 @@ const indexScores = JSON.stringify({
       }
       <p class="mt-2 break-all font-mono text-xs text-muted">{entry.run_id}</p>
     </header>
+
+    {
+      sub && (
+        <section class="mb-8 rounded-lg border border-muted/20 p-5" id="run-submission">
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+            Self-reported by {sub.organization}
+          </h2>
+          <p class="mt-2 text-sm text-muted">
+            {sub.organization} ran this system and sent us its answers. We scored them, but we didn't
+            see them being produced.
+          </p>
+          <dl class="mt-3 grid gap-3 text-sm">
+            <div>
+              <dt class="text-xs text-muted">How it answers</dt>
+              <dd class="whitespace-pre-line break-words">{sub.method}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted">Underlying models</dt>
+              <dd class="break-words">{sub.models.join(", ")}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted">Published results of these surveys</dt>
+              <dd class="break-words">
+                {SURVEY_DATA_USE[sub.survey_data_use]}
+                {sub.survey_data_notes && <span class="text-muted"> · {sub.survey_data_notes}</span>}
+              </dd>
+            </div>
+            {sub.url?.startsWith("https://") && (
+              <div>
+                <dt class="text-xs text-muted">Website</dt>
+                <dd class="break-all">
+                  <a href={sub.url} class="text-primary hover:underline" rel="nofollow noopener noreferrer" target="_blank">
+                    {sub.url}
+                  </a>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )
+    }
 
     <!-- 1. Config metadata -->
     <details class="run-config mb-8 rounded-lg border border-muted/20 p-5" id="run-config">

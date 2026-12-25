@@ -29,6 +29,13 @@ Rate limiting is enforced by a Cloudflare Rulesets rate-limit rule on the
 route (e.g. 100 req/min per JWT `sub`). That is configured out-of-band in the
 Cloudflare dashboard, not in this Worker — see *Rate limiting* below.
 
+## Scoring API (`/v1`)
+
+Partners fetch questions, upload answers and submit them for scoring. The routes
+are in `src/runs.ts`, the contract and limits in `src/benchmarks.ts`, and the
+partner guide in [`docs/scoring-api.md`](../../docs/scoring-api.md). Questions are
+bundled from `data/benchmarks/benchmarks.json` at the repo root.
+
 ## Environment
 
 Bindings and vars are declared in `wrangler.toml`; secrets are set with

@@ -206,7 +206,7 @@ const btnCls =
     if (!v) sysCache.set(r, (v = runSystem(r)));
     return v;
   };
-  const METHOD_ORDER: MethodId[] = ["raw", "althing", "ensemble", "baseline"];
+  const METHOD_ORDER: MethodId[] = ["raw", "althing", "ensemble", "external", "baseline"];
   const SCALES = readIndexScales();
   /** SPS on the current dataset's Index scale (0 = random answers, 100 = people). */
   const toIndex = (sps: number | null | undefined, dataset: string) =>

@@ -11,7 +11,7 @@
  * and rendered conditionally by the UI.
  */
 
-import type { DemographicBreakdown, TopicCategory } from "./leaderboard";
+import type { DemographicBreakdown, ThirdPartySubmission, TopicCategory } from "./leaderboard";
 
 export type RunFramework = "althing" | "openrouter" | "raw" | "ensemble" | "baseline" | string;
 
@@ -43,6 +43,8 @@ export interface RunIndexEntry {
   persona_pack?: string | null;
   /** Agent CLI the run went through ("claude-code", "codex"); null = direct API. */
   harness?: string | null;
+  /** Set when a third party submitted this run's answers. */
+  submission?: ThirdPartySubmission;
   samples_per_question: number | null;
   n_questions: number;
   n_topics: number;

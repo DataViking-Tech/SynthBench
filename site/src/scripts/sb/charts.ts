@@ -784,7 +784,11 @@ export function sharesOrder(
 // ---------- Analysis: raw → persona → ensemble ----------
 export function ladder(el: HTMLElement, width: number, pool: SystemConfig[]): string[] {
   const H = Math.max(420, Math.min(560, innerHeight - 320));
-  const fams = [...new Set(pool.filter((c) => c.method !== "ensemble").map((c) => c.baseId))];
+  const fams = [
+    ...new Set(
+      pool.filter((c) => c.method === "raw" || c.method === "althing").map((c) => c.baseId),
+    ),
+  ];
   const ensList = pool
     .filter((c) => c.method === "ensemble")
     .map((c) => ({ c, v: scoreIn(c)?.v ?? null }))

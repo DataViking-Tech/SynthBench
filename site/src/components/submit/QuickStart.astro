@@ -17,12 +17,18 @@ const install =
   'pip install "synthbench-eval[openai] @ git+https://github.com/DataViking-Tech/SynthBench.git"';
 const run = "synthbench run --dataset opinionsqa --provider your-provider";
 const repo = "https://github.com/DataViking-Tech/synthbench";
+const apiHref = uploadHref.replace(/upload\/$/, "api/");
 ---
 
 <section class="w-full max-w-4xl mx-auto py-10 sm:py-12" id="quick-start">
   <h2 class="text-2xl font-bold tracking-tight text-text dark:text-text-dark mb-2">Quick start</h2>
   <p class="text-muted mb-6 max-w-2xl">
     Two commands to benchmark your model, then one step to submit the result.
+  </p>
+  <p class="text-sm text-muted mb-6 max-w-2xl">
+    Have your own system and don't want to install anything?
+    <a href={apiHref} class="text-primary hover:underline dark:text-primary-light">Use the scoring API</a>:
+    fetch the questions over HTTP and send back your answers.
   </p>
 
   <ol class="sb-qs">

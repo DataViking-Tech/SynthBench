@@ -75,7 +75,13 @@ For contribution workflow and PR expectations, see
 
 ## Submit Results
 
-Three ways to land a run on the leaderboard, in order of friction:
+**Have your own system?** Score it over HTTP with the
+[scoring API](docs/scoring-api.md): fetch the questions, send back your answers.
+Nothing to install.
+
+To run the benchmark yourself instead, there are three ways to submit the
+result, in order of friction. A maintainer reviews every valid submission before
+it goes on the leaderboard.
 
 ### 1. CLI (recommended for repeat submissions)
 
@@ -93,9 +99,7 @@ synthbench submit results/openrouter_gpt-4o-mini_opinionsqa.json
 Collapse the two steps above into a single invocation. The CLI saves the
 result JSON locally (so a validation rejection doesn't lose your run) and
 then POSTs it to the leaderboard. With `--wait`, the process blocks until
-the validator reaches a terminal state and the exit code mirrors the
-outcome — suitable for dropping into a CI pipeline that gates on
-leaderboard publication:
+validation finishes and the exit code mirrors the outcome:
 
 ```bash
 export SYNTHBENCH_API_KEY=sb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
@@ -110,7 +114,7 @@ Exit codes with `--wait`:
 
 | Code | Meaning |
 |-----:|---------|
-| 0    | Published — result is live on the leaderboard |
+| 0    | Passed validation — a maintainer reviews it next |
 | 1    | Rejected by the validator OR hard error (bad key, 5xx, etc.) |
 | 2    | Poll deadline exceeded (validation is still running server-side; check [/account/submissions/](https://synthbench.org/account/submissions/)) |
 
@@ -123,7 +127,7 @@ so you can label experiments (e.g. "v2 prompt", "temp=1.0 sweep") without
 touching your `config` fields and perturbing the `config_id` hash.
 
 The Worker validates the submission, stages it to R2, and dispatches the
-GitHub Actions pipeline. Successful runs publish within ~5 minutes. Keys
+GitHub Actions pipeline, which opens a pull request for review. Keys
 are rate-limited to 60 submissions/hour. See
 [SUBMISSIONS.md → API key flow](SUBMISSIONS.md#api-key-flow-cli-submission).
 

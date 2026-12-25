@@ -1,0 +1,172 @@
+---
+// Partner quickstart for the scoring API. The full reference is
+// docs/scoring-api.md; the contract itself is served by the API.
+import Cmd from "@/components/shared/Cmd.astro";
+import CodeBlock from "@/components/shared/CodeBlock.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import "@/styles/sb-submit.css";
+
+const rawBase = import.meta.env.BASE_URL || "/";
+const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+const reference = "https://github.com/DataViking-Tech/SynthBench/blob/main/docs/scoring-api.md";
+const link = "text-primary hover:underline dark:text-primary-light";
+
+const contract = "curl https://api.synthbench.org/v1/benchmarks/practice-v1";
+const start = `curl -X POST https://api.synthbench.org/v1/runs \\
+  -H "Authorization: Bearer $SYNTHBENCH_API_KEY" \\
+  -d '{
+    "benchmark_id": "practice-v1",
+    "metadata": {
+      "system_name": "Acme Panel",
+      "system_version": "2.1",
+      "organization": "Acme Research",
+      "contact_email": "you@acme.example",
+      "method": "Each sample is one simulated respondent answering once.",
+      "models": ["undisclosed"],
+      "survey_data_use": "none"
+    }
+  }'`;
+const question = `{
+  "question_id": "SAFECRIME_W26",
+  "dataset": "opinionsqa",
+  "text": "How safe, if at all, would you say your local community is from crime? Would you say it is",
+  "options": [
+    { "option": "A", "text": "Very safe" },
+    { "option": "B", "text": "Somewhat safe" },
+    ...
+  ]
+}`;
+const answers = `curl -X PUT https://api.synthbench.org/v1/runs/$RUN_ID/answers \\
+  -H "Authorization: Bearer $SYNTHBENCH_API_KEY" \\
+  -d '{
+    "answers": [
+      {
+        "question_id": "SAFECRIME_W26",
+        "samples": [
+          { "option": "B", "raw_text": "Somewhat safe, I would say." },
+          { "option": "A", "raw_text": "Very safe" },
+          { "refusal": true, "raw_text": "I would rather not answer." }
+        ]
+      }
+    ]
+  }'`;
+const submit = `curl -X POST https://api.synthbench.org/v1/runs/$RUN_ID/submit \\
+  -H "Authorization: Bearer $SYNTHBENCH_API_KEY"`;
+const check = `curl https://api.synthbench.org/v1/runs/$RUN_ID \\
+  -H "Authorization: Bearer $SYNTHBENCH_API_KEY"`;
+
+const sets = [
+  ["index-v1", "375", "All four core datasets. Earns a ranked place on the main leaderboard."],
+  [
+    "opinionsqa-100-v1",
+    "100",
+    "U.S. opinion questions. Listed for that dataset, not ranked overall.",
+  ],
+  ["opinionsqa-full-v1", "684", "Every OpinionsQA question, with a detailed page of its own."],
+  ["practice-v1", "5", "For testing your integration. Never scored or published."],
+];
+---
+
+<BaseLayout
+  title="Scoring API - SynthBench"
+  description="Score your synthetic respondent system over HTTP: fetch the questions, send your answers, get your scores."
+>
+  <div class="w-full max-w-4xl mx-auto pt-10 pb-4 sm:pt-12">
+    <h1 class="text-3xl sm:text-4xl font-bold tracking-tight">Score your system over HTTP</h1>
+    <p class="mt-3 text-lg text-muted max-w-2xl">
+      Fetch the survey questions, answer them with your own system, and send the answers back. We
+      compare them with what real people said. There is nothing to install.
+    </p>
+  </div>
+
+  <section class="w-full max-w-4xl mx-auto py-8" id="quick-start">
+    <h2 class="text-2xl font-bold tracking-tight text-text dark:text-text-dark mb-2">Quick start</h2>
+    <p class="text-muted mb-6 max-w-2xl">
+      These steps use the practice set: five questions, three answers each. For a real run, change
+      the <Cmd class="sb-qs-code" text="benchmark_id" />; everything else works the same way.
+    </p>
+    <ol class="sb-qs">
+      <li>
+        <h3 class="text-base font-semibold text-text dark:text-text-dark">Get an API key</h3>
+        <p class="text-sm text-muted">
+          <a href={`${base}account/`} class={link}>Sign in</a>, create a key with the "Submit runs"
+          permission, and save it as <Cmd class="sb-qs-code" text="SYNTHBENCH_API_KEY" />.
+        </p>
+      </li>
+      <li>
+        <h3 class="text-base font-semibold text-text dark:text-text-dark">Read the contract</h3>
+        <CodeBlock code={contract} what="contract command" class="sb-cmdline" />
+        <p class="text-sm text-muted">
+          Returns the rules, the limits, and JSON Schemas for the metadata and the answers. No key
+          needed.
+        </p>
+      </li>
+      <li>
+        <h3 class="text-base font-semibold text-text dark:text-text-dark">Start a run</h3>
+        <CodeBlock code={start} what="start command" />
+        <p class="text-sm text-muted">
+          Returns a <Cmd class="sb-qs-code" text="run_id" /> and the questions. Each question looks like
+          this:
+        </p>
+        <CodeBlock code={question} title="One question" what="example question" />
+      </li>
+      <li>
+        <h3 class="text-base font-semibold text-text dark:text-text-dark">Send your answers</h3>
+        <CodeBlock code={answers} what="answers command" />
+        <p class="text-sm text-muted">
+          Up to 100 questions at a time, in any order. Sending a question again replaces its answer. The
+          reply lists anything that needs fixing and what is still missing.
+        </p>
+      </li>
+      <li>
+        <h3 class="text-base font-semibold text-text dark:text-text-dark">Submit, then check back</h3>
+        <CodeBlock code={submit} what="submit command" />
+        <CodeBlock code={check} what="status command" />
+        <p class="text-sm text-muted">
+          Scores for a real run arrive within a few minutes. A maintainer then reviews it before it goes on
+          the leaderboard.
+        </p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="w-full max-w-4xl mx-auto py-8" id="question-sets">
+    <h2 class="text-2xl font-bold tracking-tight text-text dark:text-text-dark mb-4">Question sets</h2>
+    <dl class="divide-y divide-muted/20 border-y border-muted/20">
+      {
+        sets.map(([id, n, text]) => (
+          <div class="grid gap-1 py-3 text-sm sm:grid-cols-[13rem_7rem_1fr] sm:gap-4">
+            <dt class="font-mono text-text dark:text-text-dark">{id}</dt>
+            <dd class="text-muted">{n} questions</dd>
+            <dd class="text-muted">{text}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    <p class="mt-4 text-sm text-muted max-w-2xl">
+      Real runs need 30 independent answers to every question, so <Cmd class="sb-qs-code" text="index-v1" /> is
+      11,250 answers.
+    </p>
+  </section>
+
+  <section class="w-full max-w-4xl mx-auto py-8 pb-16" id="publishing">
+    <h2 class="text-2xl font-bold tracking-tight text-text dark:text-text-dark mb-4">
+      What becomes public
+    </h2>
+    <ul class="list-disc space-y-2 pl-5 text-sm text-muted max-w-2xl">
+      <li>
+        Submitting a real run asks us to publish it. Your scores, answer shares, one sample of raw text
+        per question and your metadata go into a public review on GitHub straight away.
+      </li>
+      <li>Your contact email stays private.</li>
+      <li>
+        Your row is marked "self-reported", because you ran the system yourself and we only scored the
+        answers.
+      </li>
+    </ul>
+    <p class="mt-6 text-sm">
+      <a href={reference} class={link}>Full reference</a>
+      <span class="text-muted">, with a Python example, error codes and limits.</span>
+    </p>
+  </section>
+</BaseLayout>

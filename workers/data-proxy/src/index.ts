@@ -1,4 +1,4 @@
-// Cloudflare Worker entrypoint. Serves two routes:
+// Cloudflare Worker entrypoint. Serves these routes:
 //
 //   GET/HEAD /data/<key>  — gated-tier R2 proxy (sb-io1). Read of publish
 //                           artifacts (run/<id>.json, config/<id>.json,
@@ -19,6 +19,9 @@
 //                           `synthbench run --submit --wait` can block until
 //                           validation completes.
 //
+//   /v1/...                — scoring API: partners fetch questions, send
+//                           answers, and get scored. See runs.ts.
+//
 // Common plumbing (CORS allowlist, JWT verification, Supabase audit writer)
 // is shared across both. Every branch has a matching unit test in tests/.
 
@@ -31,8 +34,10 @@ import {
 } from "./apiKey";
 import { type AuditConfig, clientIpFor, writeAuditLog } from "./audit";
 import { parseBearer, verifySupabaseJwt } from "./auth";
+import { KEYS_URL } from "./benchmarks";
 import { corsHeadersFor, parseAllowedOrigins, preflightResponse } from "./cors";
 import { parseRequestPath } from "./path";
+import { type ApiResult, handlePublicV1, handleRuns } from "./runs";
 import {
   type DispatchConfig,
   dispatchProcessWorkflow,
@@ -104,6 +109,9 @@ export default {
 
     const url = new URL(request.url);
 
+    if (url.pathname === "/v1" || url.pathname.startsWith("/v1/")) {
+      return handleV1(request, env, ctx, cors, url);
+    }
     if (url.pathname === "/submit") {
       return handleSubmit(request, env, ctx, cors);
     }
@@ -121,6 +129,74 @@ export default {
     return handleData(request, env, ctx, cors, url);
   },
 };
+
+async function handleV1(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  cors: Record<string, string>,
+  url: URL,
+): Promise<Response> {
+  const send = (r: ApiResult) =>
+    jsonResponse(r.body, r.status, { "Cache-Control": "no-store", ...cors });
+
+  const open = handlePublicV1(request.method, url.pathname);
+  if (open) return send(open);
+
+  if (!submitConfigOk(env)) return jsonResponse({ error: "submissions not configured" }, 503, cors);
+  const token = parseBearer(request.headers.get("Authorization"));
+  if (!token || !isApiKey(token)) {
+    return send({
+      status: 401,
+      body: {
+        error: "send an API key with submit access as: Authorization: Bearer sb_...",
+        get_an_api_key: KEYS_URL,
+      },
+    });
+  }
+  const supabase: ApiKeyConfig = {
+    supabaseUrl: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+  const auth = await authenticateApiKey(token, "submit", supabase);
+  if (!auth.ok) return send({ status: auth.status, body: { error: auth.reason } });
+  ctx.waitUntil(
+    touchLastUsed(auth.keyId, supabase).catch((err: unknown) => {
+      console.warn("[apiKey] last_used_at touch failed", (err as Error).message);
+    }),
+  );
+
+  try {
+    return send(
+      await handleRuns(
+        request,
+        url,
+        {
+          supabaseUrl: env.SUPABASE_URL,
+          serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+          bucket: env.SUBMISSIONS_BUCKET,
+          dispatch: (input) =>
+            dispatchProcessWorkflow(input, {
+              repo: env.GITHUB_DISPATCH_REPO,
+              workflowFile: env.GITHUB_DISPATCH_WORKFLOW,
+              ref: env.GITHUB_DISPATCH_REF,
+              token: env.GITHUB_DISPATCH_TOKEN,
+            }),
+        },
+        {
+          userId: auth.userId,
+          apiKeyId: auth.keyId,
+          ip: clientIpFor(request),
+          userAgent: request.headers.get("User-Agent"),
+        },
+      ),
+    );
+  } catch (err) {
+    // Usually Supabase. Details go to the log, not to the caller.
+    console.error("[runs]", (err as Error).message);
+    return send({ status: 502, body: { error: "temporary server problem; please try again" } });
+  }
+}
 
 async function handleData(
   request: Request,

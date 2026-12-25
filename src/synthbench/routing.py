@@ -169,7 +169,9 @@ def _collect_systems(
             random_rows[ds] = rows
             continue
         framework = provider_framework(provider)
-        if framework == "baseline" or _is_variant(cfg):
+        # Routes name a system the reader can run, so third-party ("external")
+        # systems are out too.
+        if framework in ("baseline", "external") or _is_variant(cfg):
             continue
         label = display_provider_name(provider)
         group = f"{label}|{framework}"
