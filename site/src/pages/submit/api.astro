@@ -56,13 +56,18 @@ const check = `curl https://api.synthbench.org/v1/runs/$RUN_ID \\
   -H "Authorization: Bearer $SYNTHBENCH_API_KEY"`;
 
 const sets = [
-  ["index-v1", "375", "All four core datasets. Earns a ranked place on the main leaderboard."],
+  ["index-v1", "375", "The four core datasets. Earns a ranked place on the main leaderboard."],
+  ["all-v1", "6,737", "Every question in all five datasets. Earns the same ranked place."],
+  ["opinionsqa-full-v1", "684", "Every OpinionsQA question: U.S. opinions."],
+  ["subpop-full-v1", "3,344", "Every SubPOP question: U.S. opinions."],
   [
-    "opinionsqa-100-v1",
-    "100",
-    "U.S. opinion questions. Listed for that dataset, not ranked overall.",
+    "globalopinionqa-full-v1",
+    "2,555",
+    "Every GlobalOpinionQA question: opinions around the world.",
   ],
-  ["opinionsqa-full-v1", "684", "Every OpinionsQA question, with a detailed page of its own."],
+  ["gss-full-v1", "75", "Every GSS question: U.S. social attitudes."],
+  ["ntia-full-v1", "79", "Every NTIA question: facts about internet use. For reference."],
+  ["opinionsqa-100-v1", "100", "A shorter OpinionsQA set."],
   ["practice-v1", "5", "For testing your integration. Never scored or published."],
 ];
 ---
@@ -145,7 +150,12 @@ const sets = [
     </dl>
     <p class="mt-4 text-sm text-muted max-w-2xl">
       Real runs need 30 independent answers to every question, so <Cmd class="sb-qs-code" text="index-v1" /> is
-      11,250 answers.
+      11,250 answers and <Cmd class="sb-qs-code" text="all-v1" /> is 202,110. A set for one dataset puts you on
+      that dataset's leaderboard, not the main one.
+    </p>
+    <p class="mt-3 text-sm text-muted max-w-2xl">
+      SubPOP and GlobalOpinionQA questions are licensed for non-commercial use. The{" "}
+      <a href={`${reference}#where-the-questions-come-from`} class={link}>full reference</a> lists every source.
     </p>
   </section>
 

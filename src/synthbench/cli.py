@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import click
@@ -2295,6 +2296,11 @@ def publish_routing_cmd(results_dir, output):
         sys.exit(1)
 
 
+def _parallel_uploads(r2_uploader):
+    """Upload concurrently: one at a time, a full publish takes over 10 minutes."""
+    return nullcontext() if r2_uploader is None else r2_uploader.parallel()
+
+
 def _resolve_r2_uploader(no_r2: bool):
     """Return an R2Uploader (or None when R2 is unavailable/disabled).
 
@@ -2388,13 +2394,14 @@ def publish_runs_cmd(results_dir, output_dir, no_r2, strict_gating):
 
     try:
         r2_uploader = _resolve_r2_uploader(no_r2)
-        counts = publish_runs(
-            results_dir=Path(results_dir),
-            output_dir=Path(output_dir),
-            version=__version__,
-            r2_uploader=r2_uploader,
-            strict_gating=strict_gating,
-        )
+        with _parallel_uploads(r2_uploader):
+            counts = publish_runs(
+                results_dir=Path(results_dir),
+                output_dir=Path(output_dir),
+                version=__version__,
+                r2_uploader=r2_uploader,
+                strict_gating=strict_gating,
+            )
         sink = (
             f"R2 bucket {r2_uploader.bucket} (gated) + {output_dir} (public)"
             if r2_uploader is not None
@@ -2404,13 +2411,14 @@ def publish_runs_cmd(results_dir, output_dir, no_r2, strict_gating):
             f"Run explorer data exported: {counts['runs']} runs, "
             f"{counts['configs']} configs → {sink}"
         )
-        q_counts = publish_questions(
-            results_dir=Path(results_dir),
-            output_dir=Path(output_dir),
-            version=__version__,
-            r2_uploader=r2_uploader,
-            strict_gating=strict_gating,
-        )
+        with _parallel_uploads(r2_uploader):
+            q_counts = publish_questions(
+                results_dir=Path(results_dir),
+                output_dir=Path(output_dir),
+                version=__version__,
+                r2_uploader=r2_uploader,
+                strict_gating=strict_gating,
+            )
         click.echo(
             f"Question explorer data exported: {q_counts['questions']} questions "
             f"across {q_counts['datasets']} datasets → {sink}"
@@ -2591,13 +2599,14 @@ def publish_questions_cmd(results_dir, output_dir, no_r2, strict_gating):
 
     try:
         r2_uploader = _resolve_r2_uploader(no_r2)
-        counts = publish_questions(
-            results_dir=Path(results_dir),
-            output_dir=Path(output_dir),
-            version=__version__,
-            r2_uploader=r2_uploader,
-            strict_gating=strict_gating,
-        )
+        with _parallel_uploads(r2_uploader):
+            counts = publish_questions(
+                results_dir=Path(results_dir),
+                output_dir=Path(output_dir),
+                version=__version__,
+                r2_uploader=r2_uploader,
+                strict_gating=strict_gating,
+            )
         sink = (
             f"R2 bucket {r2_uploader.bucket} (gated) + {output_dir} (public)"
             if r2_uploader is not None

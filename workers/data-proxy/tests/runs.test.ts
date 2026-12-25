@@ -89,7 +89,8 @@ class FakeDb {
 
     if (method === "GET") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
-      const limit = Number(url.searchParams.get("limit") ?? 1000);
+      // PostgREST never returns more than 1000 rows, whatever the limit says.
+      const limit = Math.min(Number(url.searchParams.get("limit") ?? 1000), 1000);
       const order = url.searchParams.get("order")?.split(".")[0];
       const sorted = order
         ? [...hit].sort((a, b) => (String(a[order]) < String(b[order]) ? -1 : 1))
@@ -135,6 +136,8 @@ let puts: { key: string; value: string }[];
 beforeEach(async () => {
   db = new FakeDb();
   puts = [];
+  aborted = 0;
+  failPart = 0;
   for (const [id, key, user, scope] of [
     [1, KEY, "user-1", "submit"],
     [2, OTHER_KEY, "user-2", "both"],
@@ -155,6 +158,32 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+let aborted = 0;
+let failPart = 0;
+/** An R2 multipart upload with R2's own size rules. */
+function fakeMultipart(key: string) {
+  const parts = new Map<number, Uint8Array>();
+  return {
+    uploadPart: async (partNumber: number, value: Uint8Array) => {
+      if (partNumber === failPart) throw new Error("R2 is down");
+      parts.set(partNumber, value);
+      return { partNumber, etag: `e${partNumber}` };
+    },
+    complete: async (listed: { partNumber: number }[]) => {
+      const all = listed.map((p) => parts.get(p.partNumber) as Uint8Array);
+      for (const p of all.slice(0, -1)) {
+        if (p.length < 5 * 1024 * 1024 || p.length !== all[0]?.length) {
+          throw new Error("every part but the last must be the same size, at least 5 MiB");
+        }
+      }
+      puts.push({ key, value: await new Blob(all as Uint8Array<ArrayBuffer>[]).text() });
+    },
+    abort: async () => {
+      aborted++;
+    },
+  };
+}
+
 async function call(
   method: string,
   path: string,
@@ -164,7 +193,7 @@ async function call(
 ): Promise<{ status: number; json: any }> {
   const env = {
     SUBMISSIONS_BUCKET: {
-      put: async (k: string, value: string) => void puts.push({ key: k, value }),
+      createMultipartUpload: async (key: string) => fakeMultipart(key),
     },
     SUPABASE_URL: "https://db.example",
     SUPABASE_JWT_AUD: "authenticated",
@@ -221,8 +250,13 @@ describe("contract", () => {
       list.json.benchmarks.map((b: Row) => [b.benchmark_id, b.questions, b.total_answers]),
     ).toEqual([
       ["index-v1", 375, 11250],
+      ["all-v1", 6737, 202110],
       ["opinionsqa-100-v1", 100, 3000],
       ["opinionsqa-full-v1", 684, 20520],
+      ["subpop-full-v1", 3344, 100320],
+      ["globalopinionqa-full-v1", 2555, 76650],
+      ["gss-full-v1", 75, 2250],
+      ["ntia-full-v1", 79, 2370],
       ["practice-v1", 5, 15],
     ]);
   });
@@ -458,6 +492,43 @@ describe("submitting", () => {
       dataset: "opinionsqa-full-v1",
     });
     expect(db.tables.score_run_answers).toHaveLength(0);
+  });
+
+  it("handles a run of every question, far more than one database page", async () => {
+    const run = await start("all-v1");
+    const all = ids("all-v1");
+    const last = all.pop() as string;
+    const raw_text = "Größtenteils, würde ich sagen. ".repeat(3);
+    const samples = Array.from({ length: 30 }, () => ({ option: "A", raw_text }));
+    // Straight into the table: 67 uploads would test nothing new.
+    db.tables.score_run_answers = all.map((question_id) => ({ run_id: run, question_id, samples }));
+    const early = await call("POST", `/v1/runs/${run}/submit`);
+    expect(early.status).toBe(422);
+    expect(early.json).toMatchObject({ answered: 6736, total: 6737, missing: [last] });
+    const put = await call("PUT", `/v1/runs/${run}/answers`, { answers: [answer(last, 30)] });
+    expect(put.json).toMatchObject({ saved: 1, answered: 6737, missing: [] });
+
+    expect((await call("POST", `/v1/runs/${run}/submit`)).status).toBe(202);
+    const text = puts[0]?.value ?? "";
+    expect(new Blob([text]).size).toBeGreaterThan(16 * 1024 * 1024); // several parts
+    const bundle = JSON.parse(text);
+    expect(Object.keys(bundle.answers)).toHaveLength(6737);
+    expect(bundle.answers[all[0] as string]).toEqual(samples);
+    expect(bundle.answers[last]).toEqual(answer(last, 30).samples);
+  });
+
+  it("reopens the run and drops the upload if storage fails", async () => {
+    const run = await completed();
+    failPart = 1;
+    expect((await call("POST", `/v1/runs/${run}/submit`)).status).toBe(502);
+    expect(aborted).toBe(1);
+    expect(db.tables.submissions).toHaveLength(0);
+    expect((await call("GET", `/v1/runs/${run}`)).json).toMatchObject({
+      status: "open",
+      answered: 100,
+    });
+    failPart = 0;
+    expect((await call("POST", `/v1/runs/${run}/submit`)).status).toBe(202);
   });
 
   it("submits once however often it's asked", async () => {

@@ -431,6 +431,8 @@ const indexScores = JSON.stringify({
     showAll: false,
   };
   const ROWS_FIRST = 15;
+  /** Any screen: rows drawn until "Show all". Full question sets run to 3,344. */
+  const ROWS_DRAWN = 1000;
 
   const fmt = (n: number | null | undefined, places = 3): string =>
     n == null || Number.isNaN(n) ? "—" : n.toFixed(places);
@@ -696,8 +698,9 @@ const indexScores = JSON.stringify({
     const tbody = document.getElementById("per-question-tbody");
     if (!tbody) return;
     const rows = visibleRows();
+    const drawn = view.showAll ? rows : rows.slice(0, ROWS_DRAWN);
     tbody.innerHTML = rows.length
-      ? rows.map(rowHtml).join("")
+      ? drawn.map(rowHtml).join("")
       : `<tr><td colspan="6" class="px-3 py-8 text-center text-muted">${
           view.rows.length ? "No questions match the current filters." : "No per-question data available."
         }</td></tr>`;
@@ -707,7 +710,8 @@ const indexScores = JSON.stringify({
     table?.classList.toggle("pq-clamped", clamped);
     if (more) {
       more.hidden = !clamped;
-      more.textContent = `Show all ${rows.length} questions`;
+      more.classList.toggle("pq-more-wide", drawn.length < rows.length);
+      more.textContent = `Show all ${rows.length.toLocaleString("en-US")} questions`;
     }
     const counter = document.getElementById("row-count");
     if (counter) {
@@ -802,12 +806,15 @@ const indexScores = JSON.stringify({
   function wireShowAll(): void {
     const more = document.getElementById("pq-more");
     more?.addEventListener("click", () => {
+      const shown = [
+        ...document.querySelectorAll<HTMLElement>("#per-question-tbody tr.pq-row"),
+      ].filter((tr) => tr.offsetHeight > 0).length;
       view.showAll = true;
       renderTable();
       // Keep the reader where they were: on the first newly shown row.
       document
         .querySelectorAll<HTMLElement>("#per-question-tbody tr.pq-row")
-        [ROWS_FIRST]?.querySelector<HTMLButtonElement>("button.pq-expand")
+        [shown]?.querySelector<HTMLButtonElement>("button.pq-expand")
         ?.focus({ preventScroll: true });
     });
   }
@@ -1089,6 +1096,18 @@ const indexScores = JSON.stringify({
   }
   .pq-more {
     display: none;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 0.75rem;
+    border: 1px solid color-mix(in oklch, var(--color-muted) 30%, transparent);
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .pq-more-wide:not([hidden]) {
+    display: flex;
   }
   /* Wide screens: the configuration card is always open, as before. */
   @media (min-width: 640px) {
@@ -1233,15 +1252,6 @@ const indexScores = JSON.stringify({
     }
     .pq-more:not([hidden]) {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      min-height: 44px;
-      margin-top: 0.75rem;
-      border: 1px solid color-mix(in oklch, var(--color-muted) 30%, transparent);
-      border-radius: 0.5rem;
-      font-size: 0.875rem;
-      font-weight: 600;
     }
   }
 </style>

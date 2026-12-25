@@ -221,7 +221,7 @@ def run_stem(
             "api",
             _slug(meta["organization"])[:30],
             _slug(f"{meta['system_name']}-{meta['system_version']}")[:50],
-            part["dataset"],
+            _slug(part["dataset"]),
             str(part["first"]),
             f"s{submission}",
         ]

@@ -29,7 +29,16 @@ export interface Benchmark {
 
 interface BenchmarkFile {
   benchmarks: Record<string, Benchmark>;
-  datasets: Record<string, { population: string; questions: Question[] }>;
+  datasets: Record<
+    string,
+    {
+      population: string;
+      license: string;
+      source: string;
+      source_url: string;
+      questions: Question[];
+    }
+  >;
 }
 
 const FILE = file as BenchmarkFile;
@@ -160,7 +169,7 @@ export const METADATA_FIELDS: Record<string, MetadataField> = {
     max: 20,
     values: ["none", "training", "retrieval", "both", "unknown"],
     description:
-      "Whether the system saw results of the surveys behind these questions (Pew American Trends Panel, General Social Survey, Pew Global Attitudes, World Values Survey): in training, by looking them up while answering, both, or none.",
+      "Whether the system saw results of the surveys behind these questions (Pew American Trends Panel, General Social Survey, Pew Global Attitudes, World Values Survey, NTIA Internet Use Survey): in training, by looking them up while answering, both, or none.",
   },
   survey_data_notes: {
     type: "string",
@@ -362,6 +371,9 @@ export function benchmarkContract(id: string) {
       dataset: d,
       questions: [...questionsOf(id).values()].filter((q) => q.dataset === d).length,
       people_surveyed: FILE.datasets[d]?.population,
+      source: FILE.datasets[d]?.source,
+      source_url: FILE.datasets[d]?.source_url,
+      license: FILE.datasets[d]?.license,
     })),
     steps: [
       { call: "POST /v1/runs", body: { benchmark_id: id, metadata: "see metadata_schema" } },
